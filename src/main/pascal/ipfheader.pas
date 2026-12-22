@@ -1,0 +1,188 @@
+{
+  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  SPDX-License-Identifier: BSD-3-Clause
+
+  Port of header.hpp / header.cpp: the 155-byte IpfHeader and the
+  64-byte IpfExtHeader written at the end of every .hlp/.inf file.
+}
+
+unit ipfheader;
+
+interface
+
+uses
+  SysUtils, outbuffer;
+
+const
+  TitleSize = 48;
+  FlagInf = $01;
+  FlagHlp = $10;
+  DefaultMaxLocalIndex = 245;
+
+type
+  TIpfHeader = class
+  private
+    FId: array[0..2] of Byte;
+    FTitle: string;
+  public
+    Flags: Byte;
+    HdrSize: UInt16;
+    VersionHi: Byte;
+    VersionLo: Byte;
+    TocCount: UInt16;
+    TocOffset: UInt32;
+    TocSize: UInt32;
+    TocOffsetOffset: UInt32;
+    PanelCount: UInt16;
+    PanelOffset: UInt32;
+    NameCount: UInt16;
+    NameOffset: UInt32;
+    IndexCount: UInt16;
+    IndexOffset: UInt32;
+    IndexSize: UInt32;
+    IcmdCount: UInt16;
+    IcmdOffset: UInt32;
+    IcmdSize: UInt32;
+    SearchOffset: UInt32;
+    SearchSize: UInt32;
+    CellCount: UInt16;
+    CellOffsetOffset: UInt32;
+    DictSize: UInt32;
+    DictCount: UInt16;
+    DictOffset: UInt32;
+    ImageOffset: UInt32;
+    MaxLocalIndex: Byte;
+    NlsOffset: UInt32;
+    NlsSize: UInt32;
+    ExtOffset: UInt32;
+    constructor Create;
+    function Size: Int;
+    function IdByte(I: Int): Byte;
+    property Title: string read FTitle write FTitle;
+    procedure WriteTo(AOut: TOutBuffer);
+  end;
+
+  TIpfExtHeader = class
+  public
+    FontCount: UInt16;
+    FontOffset: UInt32;
+    DbCount: UInt16;
+    DbOffset: UInt32;
+    DbSize: UInt32;
+    GNameCount: UInt16;
+    GNameOffset: UInt32;
+    StringsOffset: UInt32;
+    StringsSize: UInt16;
+    ChildPagesOffset: UInt32;
+    ChildPagesSize: UInt32;
+    GIndexCount: UInt32;
+    CtrlOffset: UInt32;
+    CtrlSize: UInt32;
+    constructor Create;
+    function Size: Int;
+    procedure WriteTo(AOut: TOutBuffer);
+  end;
+
+implementation
+
+constructor TIpfHeader.Create;
+begin
+  inherited Create();
+  FId[0] := Ord('H');
+  FId[1] := Ord('S');
+  FId[2] := Ord('P');
+  Flags := FlagHlp;
+  HdrSize := UInt16(Size());
+  VersionHi := 2;
+  VersionLo := 2;
+  MaxLocalIndex := DefaultMaxLocalIndex;
+  FTitle := '';
+end;
+
+function TIpfHeader.Size: Int;
+begin
+  Result := (3 + 12 + TitleSize + 4) + 8 * 2 + 18 * 4;
+end;
+
+function TIpfHeader.IdByte(I: Int): Byte;
+begin
+  Result := FId[I];
+end;
+
+procedure TIpfHeader.WriteTo(AOut: TOutBuffer);
+var
+  I: Int;
+  TitleLen: Int;
+begin
+  AOut.Seek(0);
+  for I := 0 to 2 do
+    AOut.PutByte(FId[I]);
+  AOut.PutByte(Flags);
+  AOut.PutWord(HdrSize);
+  AOut.PutByte(VersionHi);
+  AOut.PutByte(VersionLo);
+  AOut.PutWord(TocCount);
+  AOut.PutDWord(TocOffset);
+  AOut.PutDWord(TocSize);
+  AOut.PutDWord(TocOffsetOffset);
+  AOut.PutWord(PanelCount);
+  AOut.PutDWord(PanelOffset);
+  AOut.PutWord(NameCount);
+  AOut.PutDWord(NameOffset);
+  AOut.PutWord(IndexCount);
+  AOut.PutDWord(IndexOffset);
+  AOut.PutDWord(IndexSize);
+  AOut.PutWord(IcmdCount);
+  AOut.PutDWord(IcmdOffset);
+  AOut.PutDWord(IcmdSize);
+  AOut.PutDWord(SearchOffset);
+  AOut.PutDWord(SearchSize);
+  AOut.PutWord(CellCount);
+  AOut.PutDWord(CellOffsetOffset);
+  AOut.PutDWord(DictSize);
+  AOut.PutWord(DictCount);
+  AOut.PutDWord(DictOffset);
+  AOut.PutDWord(ImageOffset);
+  AOut.PutByte(MaxLocalIndex);
+  AOut.PutDWord(NlsOffset);
+  AOut.PutDWord(NlsSize);
+  AOut.PutDWord(ExtOffset);
+  AOut.PutZeros(12);
+  TitleLen := Length(FTitle);
+  if TitleLen > TitleSize then
+    TitleLen := TitleSize;
+  if TitleLen > 0 then
+    AOut.PutString(Copy(FTitle, 0, TitleLen));
+  AOut.PutZeros(TitleSize - TitleLen);
+end;
+
+constructor TIpfExtHeader.Create;
+begin
+  inherited Create();
+end;
+
+function TIpfExtHeader.Size: Int;
+begin
+  Result := 4 * 2 + 14 * 4;
+end;
+
+procedure TIpfExtHeader.WriteTo(AOut: TOutBuffer);
+begin
+  AOut.PutWord(FontCount);
+  AOut.PutDWord(FontOffset);
+  AOut.PutWord(DbCount);
+  AOut.PutDWord(DbOffset);
+  AOut.PutDWord(DbSize);
+  AOut.PutWord(GNameCount);
+  AOut.PutDWord(GNameOffset);
+  AOut.PutDWord(StringsOffset);
+  AOut.PutWord(StringsSize);
+  AOut.PutDWord(ChildPagesOffset);
+  AOut.PutDWord(ChildPagesSize);
+  AOut.PutDWord(GIndexCount);
+  AOut.PutDWord(CtrlOffset);
+  AOut.PutDWord(CtrlSize);
+  AOut.PutZeros(4 * 4);
+end;
+
+end.
