@@ -4,6 +4,9 @@
 
   Tag identifiers, ported from tags.hpp (PICK table). Order matches
   the C++ TagId enum, so ordinal values are stable across the port.
+  Display names carry the tag text (e.g. ':userdoc'), so
+  TTagId.NameOf maps an id to its text. utBadTag has no display name:
+  its name is the identifier itself.
 }
 
 unit lexertags;
@@ -11,63 +14,119 @@ unit lexertags;
 interface
 
 type
-  TTagId = (
-    utUserDoc, utTitle, utDocProf, utCtrlDef, utPButton, utCtrl,
-    utECtrlDef, utH1, utH2, utH3, utH4, utH5, utH6, utFn, utEFN,
-    utACViewport, utArtLink, utEArtLink, utArtwork, utCaution,
-    utECaution, utCGraphic, utECGraphic, utColor, utDDF, utDL,
-    utDTHD, utDDHD, utDT, utDD, utEDL, utFig, utFigCap, utEFig,
-    utFont, utHDRef, utHide, utEHide, utHP1, utHP2, utHP3, utHP4,
-    utHP5, utHP6, utHP7, utHP8, utHP9, utEHP1, utEHP2, utEHP3,
-    utEHP4, utEHP5, utEHP6, utEHP7, utEHP8, utEHP9, utI1, utI2,
-    utICmd, utISyn, utLines, utELines, utLink, utELink, utLM,
-    utNote, utNT, utENT, utOL, utLI, utLP, utEOL, utP, utParml,
-    utPT, utPD, utEParml, utRM, utSL, utESL, utTable, utTRow,
-    utTCol, utETable, utUL, utEUL, utWarning, utEWarning, utXMP,
-    utEXMP, utEUserDoc, utBadTag);
+  TTagId = enum
+    utUserDoc = (':userdoc'),
+    utTitle = (':title'),
+    utDocProf = (':docprof'),
+    utCtrlDef = (':ctrldef'),
+    utPButton = (':pbutton'),
+    utCtrl = (':ctrl'),
+    utECtrlDef = (':ectrldef'),
+    utH1 = (':h1'),
+    utH2 = (':h2'),
+    utH3 = (':h3'),
+    utH4 = (':h4'),
+    utH5 = (':h5'),
+    utH6 = (':h6'),
+    utFn = (':fn'),
+    utEFN = (':efn'),
+    utACViewport = (':acviewport'),
+    utArtLink = (':artlink'),
+    utEArtLink = (':eartlink'),
+    utArtwork = (':artwork'),
+    utCaution = (':caution'),
+    utECaution = (':ecaution'),
+    utCGraphic = (':cgraphic'),
+    utECGraphic = (':ecgraphic'),
+    utColor = (':color'),
+    utDDF = (':ddf'),
+    utDL = (':dl'),
+    utDTHD = (':dthd'),
+    utDDHD = (':ddhd'),
+    utDT = (':dt'),
+    utDD = (':dd'),
+    utEDL = (':edl'),
+    utFig = (':fig'),
+    utFigCap = (':figcap'),
+    utEFig = (':efig'),
+    utFont = (':font'),
+    utHDRef = (':hdref'),
+    utHide = (':hide'),
+    utEHide = (':ehide'),
+    utHP1 = (':hp1'),
+    utHP2 = (':hp2'),
+    utHP3 = (':hp3'),
+    utHP4 = (':hp4'),
+    utHP5 = (':hp5'),
+    utHP6 = (':hp6'),
+    utHP7 = (':hp7'),
+    utHP8 = (':hp8'),
+    utHP9 = (':hp9'),
+    utEHP1 = (':ehp1'),
+    utEHP2 = (':ehp2'),
+    utEHP3 = (':ehp3'),
+    utEHP4 = (':ehp4'),
+    utEHP5 = (':ehp5'),
+    utEHP6 = (':ehp6'),
+    utEHP7 = (':ehp7'),
+    utEHP8 = (':ehp8'),
+    utEHP9 = (':ehp9'),
+    utI1 = (':i1'),
+    utI2 = (':i2'),
+    utICmd = (':icmd'),
+    utISyn = (':isyn'),
+    utLines = (':lines'),
+    utELines = (':elines'),
+    utLink = (':link'),
+    utELink = (':elink'),
+    utLM = (':lm'),
+    utNote = (':note'),
+    utNT = (':nt'),
+    utENT = (':ent'),
+    utOL = (':ol'),
+    utLI = (':li'),
+    utLP = (':lp'),
+    utEOL = (':eol'),
+    utP = (':p'),
+    utParml = (':parml'),
+    utPT = (':pt'),
+    utPD = (':pd'),
+    utEParml = (':eparml'),
+    utRM = (':rm'),
+    utSL = (':sl'),
+    utESL = (':esl'),
+    utTable = (':table'),
+    utTRow = (':row'),
+    utTCol = (':c'),
+    utETable = (':etable'),
+    utUL = (':ul'),
+    utEUL = (':eul'),
+    utWarning = (':warning'),
+    utEWarning = (':ewarning'),
+    utXMP = (':xmp'),
+    utEXMP = (':exmp'),
+    utEUserDoc = (':euserdoc'),
+    utBadTag
+  end;
 
-const
-  { Tag texts in TTagId order, excluding utBadTag. }
-  KnownTagTexts: array[0..90] of string = (
-    ':userdoc', ':title', ':docprof', ':ctrldef', ':pbutton', ':ctrl',
-    ':ectrldef', ':h1', ':h2', ':h3', ':h4', ':h5', ':h6', ':fn',
-    ':efn', ':acviewport', ':artlink', ':eartlink', ':artwork',
-    ':caution', ':ecaution', ':cgraphic', ':ecgraphic', ':color',
-    ':ddf', ':dl', ':dthd', ':ddhd', ':dt', ':dd', ':edl', ':fig',
-    ':figcap', ':efig', ':font', ':hdref', ':hide', ':ehide', ':hp1',
-    ':hp2', ':hp3', ':hp4', ':hp5', ':hp6', ':hp7', ':hp8', ':hp9',
-    ':ehp1', ':ehp2', ':ehp3', ':ehp4', ':ehp5', ':ehp6', ':ehp7',
-    ':ehp8', ':ehp9', ':i1', ':i2', ':icmd', ':isyn', ':lines',
-    ':elines', ':link', ':elink', ':lm', ':note', ':nt', ':ent',
-    ':ol', ':li', ':lp', ':eol', ':p', ':parml', ':pt', ':pd',
-    ':eparml', ':rm', ':sl', ':esl', ':table', ':row', ':c',
-    ':etable', ':ul', ':eul', ':warning', ':ewarning', ':xmp',
-    ':exmp', ':euserdoc');
-
+// Case-sensitive lookup, as in the C++ _tagIdMap.find: TryFromName
+// ignores ASCII case, so scan display names exactly instead.
 function LookupTagId(const AText: string): TTagId;
-function TagIdText(ATag: TTagId): string;
 
 implementation
 
 function LookupTagId(const AText: string): TTagId;
 var
   I: Int;
+  Id: TTagId;
 begin
   Result := utBadTag;
-  for I := 0 to High(KnownTagTexts) do
-    if KnownTagTexts[I] = AText then
-    begin
-      Result := TTagId(I);
-      Exit;
-    end;
-end;
-
-function TagIdText(ATag: TTagId): string;
-begin
-  if Ord(ATag) <= High(KnownTagTexts) then
-    Result := KnownTagTexts[Ord(ATag)]
-  else
-    Result := '';
+  for I := 0 to Ord(utBadTag) - 1 do
+  begin
+    Id := TTagId(I);
+    if TTagId.NameOf(Id) = AText then
+      Exit(Id);
+  end;
 end;
 
 end.

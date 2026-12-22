@@ -230,11 +230,12 @@ end;
 
 procedure TTestLexer.TestAllKnownTagsResolve;
 var
-  I: Int;
+  Id: TTagId;
 begin
-  for I := 0 to High(KnownTagTexts) do
-    AssertTrue(Format('tag %s resolves', [KnownTagTexts[I]]),
-      LookupTagId(KnownTagTexts[I]) <> utBadTag);
+  for Id := Low(TTagId) to Pred(High(TTagId)) do
+    AssertEquals(Ord(Id), Ord(LookupTagId(TTagId.NameOf(Id))));
+  AssertEquals(Ord(utBadTag), Ord(LookupTagId(':nosuchtag')));
+  AssertEquals(Ord(utBadTag), Ord(LookupTagId(':H1'))); // case-sensitive
 end;
 
 end.
