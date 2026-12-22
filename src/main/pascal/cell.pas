@@ -1,0 +1,213 @@
+{
+  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  SPDX-License-Identifier: BSD-3-Clause
+
+  Port of cell.hpp / cell.cpp and dataenc.hpp: one cell (part of a page).
+  Holds encoded text (bytes and word indexes into the cell's local
+  dictionary) and the local dictionary itself: a sorted, deduplicated
+  list of global dictionary indexes, capped at the max dict size from
+  the header (245). Element linearization (buildText) arrives with the
+  document model in milestone 4; EnsureNonEmpty covers the empty-cell
+  fallback from Cell::build.
+}
+
+unit cell;
+
+interface
+
+uses
+  SysUtils, Generics.Collections, outbuffer;
+
+const
+  CellEndParagraph = $FA;
+  CellCenter = $FB;
+  CellToggleSpacing = $FC;
+  CellLineBreak = $FD;
+  CellSpace = $FE;
+  CellEscape = $FF;
+
+type
+  TCell = class
+  private
+    FData: string;
+    FLocalDict: TList<UInt16>;
+    FMaxDictSize: Int;
+    FIndex: Int;
+  public
+    constructor Create(AMaxDictSize: Int);
+    procedure AddByte(B: Byte);
+    procedure AddWord(W: UInt16);
+    procedure AddDWord(D: UInt32);
+    procedure AddText(const S: string);
+    // Position relative to AStart (default 0): data written since AStart.
+    function GetPos(AStart: Int = 0): Int;
+    procedure UpdateByte(APos: Int; B: Byte);
+    procedure Reserve(ACount: Int);
+    function Empty: Boolean;
+    function TextFull: Boolean;
+    function TextCount: Int;
+    property EncodedText: string read FData;
+    // Sorted insert of a global dictionary index; duplicates ignored.
+    procedure AddTextToLD(AIndex: UInt16);
+    // Local dictionary position of a global index; raises when absent.
+    function LDIndex(AIndex: UInt16): Byte;
+    function DictFull: Boolean;
+    function DictCount: Int;
+    function LocalDictAt(I: Int): UInt16;
+    procedure SetIndex(I: Int);
+    function Index: Int;
+    // Appends a SPACE byte when no text has been encoded yet.
+    procedure EnsureNonEmpty;
+    // Writes zero byte, dictOffset, dictCount, textCount, encoded text,
+    // then local dictionary words. Returns the start position.
+    function Write(AOut: TOutBuffer): UInt32;
+  end;
+
+implementation
+
+constructor TCell.Create(AMaxDictSize: Int);
+begin
+  inherited Create();
+  FData := '';
+  FLocalDict := TList<UInt16>.Create;
+  FMaxDictSize := AMaxDictSize;
+  FIndex := 0;
+end;
+
+procedure TCell.AddByte(B: Byte);
+begin
+  FData := FData + Chr(B);
+end;
+
+procedure TCell.AddWord(W: UInt16);
+begin
+  AddByte(Byte(W and $FF));
+  AddByte(Byte((W shr 8) and $FF));
+end;
+
+procedure TCell.AddDWord(D: UInt32);
+begin
+  AddByte(Byte(D and $FF));
+  AddByte(Byte((D shr 8) and $FF));
+  AddByte(Byte((D shr 16) and $FF));
+  AddByte(Byte((D shr 24) and $FF));
+end;
+
+procedure TCell.AddText(const S: string);
+var
+  B: Byte;
+begin
+  for B in S do
+    AddByte(B);
+end;
+
+function TCell.GetPos(AStart: Int = 0): Int;
+begin
+  Result := Length(FData) - AStart;
+end;
+
+procedure TCell.UpdateByte(APos: Int; B: Byte);
+begin
+  FData := Copy(FData, 0, APos) + Chr(B) +
+           Copy(FData, APos + 1, Length(FData) - APos - 1);
+end;
+
+procedure TCell.Reserve(ACount: Int);
+begin
+  // Strings grow dynamically; kept for API parity with DataEncode.
+end;
+
+function TCell.Empty: Boolean;
+begin
+  Result := Length(FData) = 0;
+end;
+
+function TCell.TextFull: Boolean;
+begin
+  Result := Length(FData) > 64000;
+end;
+
+function TCell.TextCount: Int;
+begin
+  Result := Length(FData);
+end;
+
+procedure TCell.AddTextToLD(AIndex: UInt16);
+var
+  Lo: Int;
+  Hi: Int;
+  Mid: Int;
+begin
+  Lo := 0;
+  Hi := FLocalDict.Count - 1;
+  while Lo <= Hi do
+  begin
+    Mid := (Lo + Hi) div 2;
+    if FLocalDict.Items[Mid] = AIndex then
+      Exit
+    else if FLocalDict.Items[Mid] < AIndex then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+  FLocalDict.Insert(Lo, AIndex);
+end;
+
+function TCell.LDIndex(AIndex: UInt16): Byte;
+var
+  I: Int;
+begin
+  for I := 0 to FLocalDict.Count - 1 do
+    if FLocalDict.Items[I] = AIndex then
+      Exit(Byte(I));
+  raise Exception.Create('TCell: global index not in local dictionary');
+end;
+
+function TCell.DictFull: Boolean;
+begin
+  Result := FLocalDict.Count = FMaxDictSize;
+end;
+
+function TCell.DictCount: Int;
+begin
+  Result := FLocalDict.Count;
+end;
+
+function TCell.LocalDictAt(I: Int): UInt16;
+begin
+  Result := FLocalDict.Items[I];
+end;
+
+procedure TCell.SetIndex(I: Int);
+begin
+  FIndex := I;
+end;
+
+function TCell.Index: Int;
+begin
+  Result := FIndex;
+end;
+
+procedure TCell.EnsureNonEmpty;
+begin
+  if Empty() then
+    AddByte(CellSpace);
+end;
+
+function TCell.Write(AOut: TOutBuffer): UInt32;
+var
+  Start: UInt32;
+  I: Int;
+begin
+  Start := UInt32(AOut.Position());
+  AOut.PutByte(0);
+  AOut.PutDWord(Start + UInt32(1 + 4 + 1 + 2) + UInt32(Length(FData)));
+  AOut.PutByte(Byte(FLocalDict.Count));
+  AOut.PutWord(UInt16(Length(FData)));
+  AOut.PutString(FData);
+  for I := 0 to FLocalDict.Count - 1 do
+    AOut.PutWord(FLocalDict.Items[I]);
+  Result := Start;
+end;
+
+end.
