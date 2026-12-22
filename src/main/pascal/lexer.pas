@@ -1,0 +1,366 @@
+{
+  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  SPDX-License-Identifier: BSD-3-Clause
+
+  Port of lexer.cpp / lexer.hpp. The state machine is a direct
+  translation; classification uses ASCII ranges, which matches the
+  C++ isw* behaviour for SBCS input.
+}
+
+unit lexer;
+
+interface
+
+uses
+  SysUtils, lexertags, ipfinput;
+
+type
+  TTokenType = (
+    ttEnd, ttWhitespace, ttWord, ttEntity, ttPunctuation, ttCommand,
+    ttTag, ttTagEnd, ttFlag, ttAttribute, ttErrorTag, ttErrorEntity);
+
+  TCmdId = (cmdComment, cmdBreak, cmdCenter, cmdImbed, cmdNameit,
+    cmdBad);
+
+  TToken = record
+    Kind: TTokenType;
+    Text: string;
+    Line: Int;
+    Col: Int;
+    TagId: TTagId;
+    CmdId: TCmdId;
+  end;
+
+  TLexer = class
+  private
+    FInput: TIpfInput;
+    FBuffer: string;
+    FCharNum: Int;
+    FLineNum: Int;
+    FTagCode: TTagId;
+    FCmdCode: TCmdId;
+    FInTag: Boolean;
+    procedure GetTagId;
+    procedure GetCmdId;
+    procedure DropLastChar;
+  public
+    constructor Create(AInput: TIpfInput);
+    function NextToken: TToken;
+    function IsInTag: Boolean;
+  end;
+
+implementation
+
+function IsAlpha(B: Int32): Boolean;
+begin
+  Result := ((B >= Ord('a')) and (B <= Ord('z'))) or
+            ((B >= Ord('A')) and (B <= Ord('Z')));
+end;
+
+function IsDigit(B: Int32): Boolean;
+begin
+  Result := (B >= Ord('0')) and (B <= Ord('9'));
+end;
+
+function IsAlnum(B: Int32): Boolean;
+begin
+  Result := IsAlpha(B) or IsDigit(B);
+end;
+
+function IsSpace(B: Int32): Boolean;
+begin
+  Result := (B = Ord(' ')) or (B = 9) or (B = 10) or (B = 12) or
+            (B = 13) or (B = 11);
+end;
+
+function HasPrefix(const S, Prefix: string): Boolean;
+begin
+  Result := (Length(S) >= Length(Prefix)) and
+            (Copy(S, 0, Length(Prefix)) = Prefix);
+end;
+
+function IsPunct(B: Int32): Boolean;
+begin
+  Result := ((B >= Ord('!')) and (B <= Ord('/'))) or
+            ((B >= Ord(':')) and (B <= Ord('@'))) or
+            ((B >= Ord('[')) and (B <= Ord('`'))) or
+            ((B >= Ord('{')) and (B <= Ord('~')));
+end;
+
+constructor TLexer.Create(AInput: TIpfInput);
+begin
+  inherited Create();
+  FInput := AInput;
+  FBuffer := '';
+  FCharNum := 0;
+  FLineNum := 0;
+  FTagCode := utBadTag;
+  FCmdCode := cmdBad;
+  FInTag := False;
+end;
+
+procedure TLexer.DropLastChar;
+begin
+  if Length(FBuffer) > 0 then
+    FBuffer := Copy(FBuffer, 0, Length(FBuffer) - 1);
+end;
+
+procedure TLexer.GetTagId;
+begin
+  FTagCode := LookupTagId(FBuffer);
+end;
+
+procedure TLexer.GetCmdId;
+var
+  Cut: Int;
+begin
+  if HasPrefix(FBuffer, '.*') then
+  begin
+    FCmdCode := cmdComment;
+    FBuffer := Copy(FBuffer, 2, Length(FBuffer) - 2);
+  end
+  else if HasPrefix(FBuffer, '.br') then
+    FCmdCode := cmdBreak
+  else if HasPrefix(FBuffer, '.ce') then
+  begin
+    FCmdCode := cmdCenter;
+    FBuffer := Copy(FBuffer, 3, Length(FBuffer) - 3);
+    Cut := 0;
+    while (Cut < Length(FBuffer)) and (OrdAt(FBuffer, Cut) = Ord(' ')) do
+      Inc(Cut);
+    if Cut > 0 then
+      FBuffer := Copy(FBuffer, Cut, Length(FBuffer) - Cut);
+  end
+  else if HasPrefix(FBuffer, '.im') then
+  begin
+    FCmdCode := cmdImbed;
+    FBuffer := Copy(FBuffer, 3, Length(FBuffer) - 3);
+    if Length(FBuffer) > 0 then
+      FBuffer := Copy(FBuffer, 0, Length(FBuffer) - 1);
+    Cut := 0;
+    while (Cut < Length(FBuffer)) and (OrdAt(FBuffer, Cut) = Ord(' ')) do
+      Inc(Cut);
+    if Cut > 0 then
+      FBuffer := Copy(FBuffer, Cut, Length(FBuffer) - Cut);
+  end
+  else if HasPrefix(FBuffer, '.nameit') then
+  begin
+    FCmdCode := cmdNameit;
+    FBuffer := Copy(FBuffer, 7, Length(FBuffer) - 7);
+    if Length(FBuffer) > 0 then
+      FBuffer := Copy(FBuffer, 0, Length(FBuffer) - 1);
+    Cut := 0;
+    while (Cut < Length(FBuffer)) and (OrdAt(FBuffer, Cut) = Ord(' ')) do
+      Inc(Cut);
+    if Cut > 0 then
+      FBuffer := Copy(FBuffer, Cut, Length(FBuffer) - Cut);
+  end
+  else
+    FCmdCode := cmdBad;
+end;
+
+function TLexer.IsInTag(): Boolean;
+begin
+  Result := FInTag;
+end;
+
+function TLexer.NextToken(): TToken;
+var
+  Kind: TTokenType;
+  Ch: Int32;
+  Ch2: Int32;
+  QuoteChar: Int32;
+  InQuote: Boolean;
+  Done: Boolean;
+begin
+  Kind := ttEnd;
+  FBuffer := '';
+  FTagCode := utBadTag;
+  FCmdCode := cmdBad;
+  if FInput <> nil then
+  begin
+    QuoteChar := 0;
+    InQuote := False;
+    FCharNum := FInput.CurrentCol();
+    FLineNum := FInput.CurrentLine();
+    Done := False;
+    while not Done do
+    begin
+      Ch := FInput.Get();
+      if Ch < 0 then
+        Break;
+      FBuffer := FBuffer + Chr(Ch);
+      if FInTag then
+      begin
+        if Kind = ttEnd then
+        begin
+          if Ch = Ord('.') then
+          begin
+            Kind := ttTagEnd;
+            FInTag := False;
+            Done := True;
+          end
+          else if IsSpace(Ch) then
+            DropLastChar()
+          else if IsAlpha(Ch) then
+          begin
+            Kind := ttFlag;
+            InQuote := False;
+          end;
+        end
+        else
+        begin
+          if (not InQuote) and (Ch = Ord('.')) then
+          begin
+            FInput.Unget(Ch);
+            DropLastChar();
+            Done := True;
+          end
+          else if (not InQuote) and (Ch = Ord(':')) then
+          begin
+            Kind := ttErrorTag;
+            Done := True;
+          end
+          else if Kind = ttFlag then
+          begin
+            if Ch = Ord('=') then
+              Kind := ttAttribute
+            else if IsSpace(Ch) then
+            begin
+              DropLastChar();
+              Done := True;
+            end;
+          end
+          else if Kind = ttAttribute then
+          begin
+            if (Ch = Ord('''')) or (Ch = Ord('"')) then
+            begin
+              if not InQuote then
+              begin
+                InQuote := True;
+                QuoteChar := Ch;
+              end
+              else if Ch = QuoteChar then
+                InQuote := False;
+            end
+            else if (not InQuote) and IsSpace(Ch) then
+            begin
+              DropLastChar();
+              Done := True;
+            end;
+          end
+          else if IsSpace(Ch) then
+          begin
+            DropLastChar();
+            Done := True;
+          end;
+        end;
+      end
+      else
+      begin
+        if Kind = ttEnd then
+        begin
+          if IsSpace(Ch) then
+          begin
+            Kind := ttWhitespace;
+            if Ch = 10 then
+              Done := True;
+          end
+          else if Ch = Ord(':') then
+          begin
+            Ch2 := FInput.Get();
+            if Ch2 >= 0 then FInput.Unget(Ch2);
+            if IsAlpha(Ch2) then
+            begin
+              Kind := ttTag;
+              FInTag := True;
+            end
+            else
+            begin
+              Kind := ttPunctuation;
+              Done := True;
+            end;
+          end
+          else if Ch = Ord('&') then
+          begin
+            Ch2 := FInput.Get();
+            if Ch2 >= 0 then FInput.Unget(Ch2);
+            if IsAlnum(Ch2) then
+              Kind := ttEntity
+            else
+              Kind := ttWord;
+          end
+          else if Ch = Ord('.') then
+          begin
+            if FCharNum = 1 then
+              Kind := ttCommand
+            else
+            begin
+              Kind := ttPunctuation;
+              Done := True;
+            end;
+          end
+          else if IsPunct(Ch) then
+          begin
+            Kind := ttPunctuation;
+            Done := True;
+          end
+          else
+            Kind := ttWord;
+        end
+        else
+        begin
+          if Kind = ttCommand then
+          begin
+            if Ch = 10 then
+              Done := True;
+          end
+          else if (Ch = Ord(':')) or (Ch = Ord('&')) then
+          begin
+            FInput.Unget(Ch);
+            DropLastChar();
+            if Kind = ttEntity then
+              Kind := ttErrorEntity;
+            Done := True;
+          end
+          else if Kind = ttEntity then
+          begin
+            if Ch = Ord('.') then
+              Done := True
+            else if not IsAlnum(Ch) then
+            begin
+              FInput.Unget(Ch);
+              DropLastChar();
+              Kind := ttErrorEntity;
+              Done := True;
+            end;
+          end
+          else if (Kind = ttWhitespace) and ((not IsSpace(Ch)) or (Ch = 10)) then
+          begin
+            FInput.Unget(Ch);
+            DropLastChar();
+            Done := True;
+          end
+          else if (Kind = ttWord) and (IsSpace(Ch) or IsPunct(Ch)) then
+          begin
+            FInput.Unget(Ch);
+            DropLastChar();
+            Done := True;
+          end;
+        end;
+      end;
+    end;
+    if Kind = ttTag then
+      GetTagId()
+    else if Kind = ttCommand then
+      GetCmdId();
+  end;
+  Result.Kind := Kind;
+  Result.Text := FBuffer;
+  Result.Line := FLineNum;
+  Result.Col := FCharNum;
+  Result.TagId := FTagCode;
+  Result.CmdId := FCmdCode;
+end;
+
+end.

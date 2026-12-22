@@ -1,0 +1,194 @@
+[[survey]]
+= wipfc — Survey of the Open Watcom C++ Original
+:toc:
+:icons: font
+
+This document records what the C++ original does, so the Object Pascal
+port has a shared reference. Source surveyed:
+`~/devel/open-watcom-v2/bld/wipfc/cpp/` (~176 files, ~22,400 lines).
+
+== Pipeline
+
+[source]
+----
+main.cpp            CLI parsing, environment, banner
+  └─ Compiler::compile()          compiler.cpp
+       ├─ Document::parse(lexer)  DOM tree of elements
+       ├─ Document::build()       TOC, dictionaries, cells, indexes, FTS
+       └─ Document::write()       binary HSP file, header rewritten last
+----
+
+`Compiler` holds a `Lexer`, localization (default `en_US`), warning level
+(default 3), output type (default `HLP`), banner flag, search-table flag
+and xref flag. Errors print as
+`<file>:<line>:<col> <errnum>: <text>` and are classified fatal / warning
+against the warning level.
+
+== Command line (`main.cpp`)
+
+Version-2 flags:
+
+|===
+| Flag | Effect
+
+| `-i` | Generate `.inf` instead of `.hlp`
+| `-s` | Suppress full-text search table
+| `-x` | Cross-reference listing (`.log` summary)
+| `-l xx_YY` | Localization, e.g. `-l en_US`
+| `-o name` | Output file name
+| `-q` | Quiet: no banner
+| `-wN` | Warning level
+| `-X?` | Help for an option
+| `-c` / `-d` | Country / codepage — *not supported* in v2, use `-l`
+| _input_ | Input `.ipf` file; output defaults to the input name with
+           extension replaced by `.inf` or `.hlp`
+|===
+
+Environment: `WIPFC` must point at a directory containing `.nls` files
+and `entity.txt`. `IPFCARTWORK` and `IPFCIMBED` locate artwork; `TMP`
+is the temp directory.
+
+== Lexer (`lexer.cpp`, `tags.hpp`)
+
+Stateful scanner over an `IpfData` input (`get` / `unget` / line / col).
+Token kinds:
+
+|===
+| Token | Meaning
+
+| `END` | End of file
+| `WHITESPACE` | Space runs; a newline ends the run immediately
+| `WORD` | Alphanumeric run
+| `ENTITY` | `&name.` — must end with `.`
+| `PUNCTUATION` | Single non-alphanumeric character (except `:` at tag
+                 start, `.` at column 1, `&` at entity start)
+| `COMMAND` | `.` at column 1 through end of line
+| `TAG` | `:` followed by a letter; sets `_inTag`
+| `TAGEND` | `.` terminating a tag
+| `FLAG` | Bare word inside a tag (tentative)
+| `ATTRIBUTE` | `name=value` inside a tag; value may be quoted with
+               `'` or `"`; whitespace outside quotes ends the token
+| `ERROR_TAG` | `:` seen inside a tag
+| `ERROR_ENTITY` | Entity not terminated by `.`
+|===
+
+Commands are prefix-matched in `getCmdId`:
+
+|===
+| Command | Id | Text handling
+
+| `.*` | `COMMENT` | Prefix stripped; rest is comment text
+| `.br` | `BREAK` | Kept verbatim
+| `.ce` | `CENTER` | Prefix and leading spaces stripped
+| `.im` | `IMBED` | Prefix, trailing newline and leading spaces stripped
+| `.nameit` | `NAMEIT` | Same as `.im`
+| anything else | `BADCMD` | Kept verbatim
+|===
+
+Tag text is looked up in a table built from `tags.hpp` (`PICK` macro);
+unknown tags yield `BADTAG`. The full tag list (90 entries, in table
+order) is in `src/main/pascal/lexertags.pas` in the port.
+
+== Document model (`document.cpp`, `hn.cpp`, …)
+
+`Document::parse()` builds a DOM. Input grammar:
+
+[source]
+----
+:userdoc
+  :title ... :title.      (optional)
+  :docprof ... :docprof.  (optional)
+  :ctrldef ... :ectrldef. (optional)
+  :fn ... :efn.           (footnotes)
+  :h1 … :h6               heading pages (nested by level)
+  …body elements…
+:euserdoc
+----
+
+Every element class derives from a common `Elem` base and implements
+`buildTOC` / `buildLocalDictionary` / `write` variants. `Page` (the
+heading classes) builds a TOC entry, linearizes its body into one or
+more `Cell`s, and writes child-page links.
+
+== Binary output format (`header.hpp`, `cell.hpp`, …)
+
+File starts with the `IpfHeader` (`"HSP"` magic, flags `0x01` = INF,
+`0x10` = HLP, version 2.2, offsets for TOC / panels / names / index /
+icmd / search / cells / dictionaries / images / NLS, extended header
+offset, 48-byte title). An `IpfExtHeader` follows the sections and
+carries font / external-file / global-name / string / child-page /
+control offsets.
+
+`Document::write()` writes, in order: header placeholder, panel
+res-map, name map (HLP only), global names, images, TOC entries, TOC
+offset array, synonyms, index, icmd, NLS, strings, external files,
+fonts, controls, global dictionary, cells, cell-offset array, child
+windows, full-text search (if enabled), extended header — then seeks
+to 0 and rewrites the header with final offsets.
+
+`Cell` record: `0` byte, dword `dictOffset` (just past the text, pointing
+at the local dictionary word array), byte `dictCount`, word `textCount`,
+encoded text, then word dictionary indexes. Encoded-text control bytes:
+
+| Byte | Meaning
+| `0xFA` | End of paragraph
+| `0xFB` | Center
+| `0xFC` | Toggle spacing
+| `0xFD` | Line break
+| `0xFE` | Space
+| `0xFF` | Escape sequence: `0xFF, size, type, arguments…`
+
+Escape types include `0x02` set left margin, `0x03` set right margin,
+`0x04` change style, `0x05` begin cross-reference, `0x07` footnote
+link, `0x08` end link, `0x0B`/`0x0C` monospace begin/end, `0x0D` special
+text colors, `0x0E` bitmap image.
+
+`GlobalDictionary` words are sorted case-insensitively, then
+case-sensitively as tie-breaker. `writeWord` emits a length byte equal
+to `bytes + 1` (so a word occupies at most 254 bytes + length byte),
+then the bytes.
+
+`Nls::write()` emits a country definition then SBCS grammar definitions
+(word size, type, format, 32-byte bit tables) — or DBCS ranges when ICU
+reports a DBCS locale. `.nls` and `entity.txt` files are loaded from
+the `WIPFC` directory.
+
+`OutFile` is a little-endian `put(byte|word|dword)` / `write` / seek
+abstraction over ICU Unicode→MBCS conversion.
+
+== Scope decision for the port
+
+A *working* compiler for the common subset first:
+
+* Lexer (complete, including all tags / commands / errors).
+* Document model: `:userdoc`, `:title`, `:docprof`, `:h1`–`:h6`,
+  `:fn`/`:efn`, `:p`, `:ul`/`:ol`/`:sl` lists, `:dl`, `:parml`,
+  `:table`, inline `:hp1`–`:hp9`, `:link`/`:elink`, `:icmd`,
+  `:xmp`, `:hide`, `:font`, `:color`, margins, `.br` / `.ce` / `.im`
+  / `.nameit`, entities.
+* Binary writer: header, extended header, TOC, cells, local/global
+  dictionaries, NLS SBCS tables, res/name maps, strings.
+
+Deferred (documented, not silently dropped):
+
+* Bitmap / artwork embedding (`:artwork`, `:fig`, `:cgraphic`, ICU
+  image handling).
+* Full-text search (`-s` off by default in the port until implemented).
+* `:ctrldef` control panels.
+* ICU / DBCS code-page conversion — input is treated as UTF-8 and
+  emitted as single-byte (Latin-1) text for now.
+* Synonyms (`:isyn`), external files (`:ddf`).
+
+== Mapping to Pascal units
+
+| C++ | Pascal unit
+| `lexer.{hpp,cpp}` + `tags.hpp` | `lexer.pas` (+ `lexertags.pas`)
+| `ipfdata.*` | `ipfinput.pas`
+| `document.{hpp,cpp}` | `document.pas`
+| `elem.*`, `hn.*`, `p.*`, `dl.*`, `table.*`, … | `elements.pas`
+| `cell.{hpp,cpp}` | `cell.pas`
+| `gdict.*`, `gdword.*` | `gdict.pas`
+| `header.{hpp,cpp}`, `toc.{hpp,cpp}` | `ipfheader.pas`
+| `nls.*` | `nls.pas`
+| `outfile.*`, `dataenc.hpp` | `outbuffer.pas`
+| `compiler.{hpp,cpp}`, `main.cpp` | `compiler.pas`, `Main.pas`

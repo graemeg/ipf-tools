@@ -1,0 +1,61 @@
+[[plan]]
+= wipfc — Conversion Plan
+:toc:
+
+Test-driven, smallest-first. Each milestone: write tests, run
+`pasbuild test` (red), implement, run green, commit.
+
+== Milestone 1 — Lexer
+
+`ipfinput.pas`: `TIpfInput` (abstract `Get` / `Unget` / `CurrentLine`
+/ `CurrentCol`), `TStringInput` over an in-memory string.
+`lexertags.pas`: `TTagId` enum + name→id lookup (all 90 tags).
+`lexer.pas`: `TLexer` porting `Lexer::lex` / `getTagId` / `getCmdId`
+byte-for-byte in behaviour, including `_inTag` state and error tokens.
+Tests cover words, whitespace, punctuation, tags, flags, attributes
+(quoted and unquoted), commands, entities, errors, EOF, line/col.
+
+== Milestone 2 — Output buffer and headers
+
+`outbuffer.pas`: little-endian byte/word/dword/string writer over
+`TMemoryOutputStream` with position tracking and patch helpers
+(reserve → seek back → rewrite, mirroring `Document::write`).
+`ipfheader.pas`: `TIpfHeader` / `TIpfExtHeader` records and writers.
+Tests assert exact byte layouts against hand-computed expectations.
+
+== Milestone 3 — Dictionaries and cells
+
+`gdict.pas`: case-insensitive ordering, indexing, `writeWord`.
+`cell.pas`: text encoding (control bytes, escape sequences), local
+dictionary construction. Tests: ordering, duplicate handling, encoded
+bytes for paragraphs, breaks, styles, links, footnotes.
+
+== Milestone 4 — Document model and parser
+
+`elements.pas` + `document.pas`: DOM nodes for headings, paragraphs,
+lists, definition lists, parameter lists, tables, inline formatting,
+links, footnotes, xmp, hide. `Document.Parse` drives the lexer; then
+`Build` (TOC, cells, dictionaries) and `Write` (full section order).
+Tests use small `.ipf` strings and assert on parsed structure and on
+decoded output bytes (header fields, TOC counts, cell text).
+
+== Milestone 5 — CLI
+
+`compiler.pas` + `Main.pas`: flags `-i -s -x -l -o -q -wN -X?`,
+`WIPFC` environment check, default output naming, banner, error
+reporting, exit codes. End-to-end test: compile a sample `.ipf` from
+`src/test/resources/`, verify a valid `HSP` header and TOC.
+
+== Milestone 6+ — Deferred features
+
+Artwork/bitmaps, full-text search, `:ctrldef`, DBCS/ICU conversion,
+synonyms, external files. Each lands as its own TDD milestone with
+tests taken from the C++ behaviour.
+
+== Blaise notes (from `~/devel/blaise`)
+
+* 0-based strings; `Pos` returns -1; `StrAt` / `OrdAt` for byte access.
+* No inline `var`; no `with`; recursion via `Self.F(...)`.
+* `Generics.Collections` (`TList<T>`, `TDictionary<K,V>`) only.
+* Stream I/O via `Streams`; `TFileInputStream` / `TFileOutputStream`.
+* One string type (UTF-8, reference-counted).
