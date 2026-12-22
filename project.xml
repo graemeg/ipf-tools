@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>wipfc</name>
+  <version>0.1.0</version>
+  <author>Graeme Geldenhuys</author>
+  <license>BSD-3-Clause</license>
+
+  <build>
+    <projectType>application</projectType>
+    <mainSource>Main.pas</mainSource>
+    <executableName>wipfc</executableName>
+    <outputDirectory>target</outputDirectory>
+  </build>
+
+  <test>
+    <testSource>TestRunner.pas</testSource>
+  </test>
+
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
+  <profiles>
+    <profile>
+      <id>debug</id>
+      <defines>
+        <define>DEBUG</define>
+      </defines>
+      <compilerOptions>
+        <option>--debug-opdf</option>
+      </compilerOptions>
+    </profile>
+    <profile>
+      <id>release</id>
+      <defines>
+        <define>RELEASE</define>
+      </defines>
+    </profile>
+  </profiles>
+</project>
