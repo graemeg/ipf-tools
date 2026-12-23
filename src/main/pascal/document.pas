@@ -21,7 +21,7 @@ interface
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls;
+  controls, strings;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -47,7 +47,9 @@ type
     FIndexById: TDictionary<string, TI1>;
     FSynonyms: TDictionary<string, TSynonym>;
     FCtrlDefs: TList<TCtrlDef>;
+    FDocProfs: TList<TDocProf>;
     FControls: TControls;
+    FStrings: TStringTable;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -153,7 +155,9 @@ begin
   FIndexById := TDictionary<string, TI1>.Create();
   FSynonyms := TDictionary<string, TSynonym>.Create();
   FCtrlDefs := TList<TCtrlDef>.Create();
+  FDocProfs := TList<TDocProf>.Create();
   FControls := TControls.Create();
+  FStrings := TStringTable.Create();
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -219,6 +223,7 @@ var
   Tok: TToken;
   Head: TElement;
   CtrlDef: TCtrlDef;
+  DocProf: TDocProf;
 begin
   FLexer := TLexer.Create(TStringInput.Create(ASource));
   FPages.Clear();
@@ -235,7 +240,9 @@ begin
   FIndexById.Clear();
   FSynonyms.Clear();
   FCtrlDefs.Clear();
+  FDocProfs.Clear();
   FControls := TControls.Create();
+  FStrings := TStringTable.Create();
 
   // Before :userdoc only comments, .nameit commands and
   // whitespace are allowed.
@@ -282,6 +289,13 @@ begin
             CtrlDef := TCtrlDef.Create(Self, nil, Tok.Line, Tok.Col);
             FCtrlDefs.Add(CtrlDef);
             Tok := CtrlDef.Parse(Tok);
+          end;
+        utDocProf:
+          begin
+            DocProf := TDocProf.Create(Self, nil, Tok.Line, Tok.Col);
+            Tok := DocProf.Parse(Tok);
+            FDocProfs.Add(DocProf);
+            FHeaderCutOff := DocProf.HeaderCutOff();
           end;
         utH1, utH2, utH3, utH4, utH5, utH6:
           begin
@@ -686,6 +700,9 @@ begin
   FNameMap.Clear();
   FHeader.Title := FTitle;
   FControls := TControls.Create();
+  FStrings := TStringTable.Create();
+  for I := 0 to FDocProfs.Count - 1 do
+    FDocProfs.Items[I].Build(FControls, FStrings);
   for I := 0 to FCtrlDefs.Count - 1 do
     FCtrlDefs.Items[I].Build(FControls);
   for I := 0 to FPages.Count - 1 do
@@ -969,8 +986,8 @@ begin
   // NLS table serialization is deferred.
   FHeader.NlsOffset := 0;
   FHeader.NlsSize := 0;
-  FExtHeader.StringsOffset := 0;
-  FExtHeader.StringsSize := 0;
+  FExtHeader.StringsOffset := FStrings.Write(AOut);
+  FExtHeader.StringsSize := UInt16(FStrings.Size());
   FExtHeader.DbOffset := 0;
   FExtHeader.DbCount := 0;
   FExtHeader.DbSize := 0;

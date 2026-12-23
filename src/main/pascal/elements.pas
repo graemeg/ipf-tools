@@ -23,7 +23,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls,
-  util, outbuffer, index, controls;
+  util, outbuffer, index, controls, strings;
 
 type
   TPage = class;
@@ -744,6 +744,24 @@ type
   public
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
+  end;
+
+  // :docprof (document profile): toc cutoff, object name/dll/info
+  // strings and the control area. The toc cutoff applies as soon
+  // as the tag is parsed; the rest is built with the document.
+  TDocProf = class(TTag)
+  private
+    FHeaderCutOff: Int;
+    FObjName: string;
+    FDll: string;
+    FObjInfo: string;
+    FArea: Byte; // 0 none, 1 coverpage, 2 page, 3 both
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Build(AControls: TControls; AStrings: TStringTable);
+    function HeaderCutOff: Int;
   end;
 
   // A compiled page: the head element (THn or TFn), its flat element
@@ -5396,6 +5414,107 @@ begin
       Tok := FContext.NextToken();
   end;
   Result := Tok;
+end;
+
+
+constructor TDocProf.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FHeaderCutOff := 3;
+  FObjName := '';
+  FDll := '';
+  FObjInfo := '';
+  FArea := 3;
+end;
+
+function TDocProf.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'toc' then
+      begin
+        // The last digit is the critical value.
+        if (Length(Value) > 0) and ParseUInt(Copy(Value, Length(Value) - 1, 1), Number) then
+        begin
+          if (Number < 1) or (Number > 6) then
+            FContext.RecordError('Bad toc value at line ' + IntToStr(Tok.Line))
+          else
+            FHeaderCutOff := Int(Number);
+        end
+        else
+          FContext.RecordError('Bad toc value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'objectname' then
+        FObjName := Value
+      else if Key = 'dll' then
+        FDll := Value
+      else if Key = 'objectinfo' then
+        FObjInfo := Value
+      else if Key = 'ctrlarea' then
+      begin
+        if Value = 'none' then
+          FArea := 0
+        else if Value = 'coverpage' then
+          FArea := 1
+        else if Value = 'page' then
+          FArea := 2
+        else if Value = 'both' then
+          FArea := 3
+        else
+          FContext.RecordError('Bad ctrlarea value at line ' + IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+procedure TDocProf.Build(AControls: TControls; AStrings: TStringTable);
+begin
+  if (FArea = 0) or (FArea = 2) then
+    AControls.SetCover($FFFF)
+  else
+    AControls.SetCover(0);
+  if FObjName <> '' then
+    AStrings.Add(FObjName);
+  if FDll <> '' then
+    AStrings.Add(FDll);
+  if FObjInfo <> '' then
+    AStrings.Add(FObjInfo);
+end;
+
+function TDocProf.HeaderCutOff: Int;
+begin
+  Result := FHeaderCutOff;
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);
