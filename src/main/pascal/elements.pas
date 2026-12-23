@@ -52,6 +52,8 @@ type
     function TocIndexById(const AKey: string): Int;
     // Creates and registers a new cell (used by TPage during Build).
     function CreateCell: TCell;
+    // Ordered-list item letters (NLS olChars, default a-z).
+    function OLChars: string;
   end;
 
   TElement = class(TObject, IBuildable)
@@ -259,6 +261,41 @@ type
   end;
 
   TEndUl = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TOl = class(TTag)
+  private
+    FCompact: Boolean;
+    FEndOlSeen: Boolean;
+    FNestLevel: Int;
+    function ParseAttributes: TToken; override;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; ANestLevel: Int);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
+  end;
+
+  TOlLi = class(TTag)
+  private
+    FItemNumber: Int;
+    FNumberText: string;
+    FCloserText: string;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int);
+    function NumberText: string;
+    function CloserText: string;
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+      var AToggleSpacing: Boolean); override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TEndOl = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
@@ -1168,6 +1205,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utOL:
+        begin
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utH1, utH2, utH3, utH4, utH5, utH6:
         begin
           NewLevel := Ord(Tok.TagId) - Ord(utH1) + 1;
@@ -1297,6 +1340,12 @@ begin
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
+        utOL:
+          begin
+            Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
       else
         FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
           IntToStr(Tok.Line));
@@ -1349,6 +1398,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utOL:
+        begin
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utEUL:
         begin
           // Recorded as a flag (not a child, so :li counts stay
@@ -1388,6 +1443,12 @@ begin
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
+    begin
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else
       Break;
   end;
@@ -1412,6 +1473,201 @@ end;
 procedure TEndUl.BuildText(ACell: TCell);
 begin
   // EUl::buildText: restore the left margin to 1.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(1);
+end;
+
+constructor TOl.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; ANestLevel: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FNestLevel := ANestLevel;
+end;
+
+function TOl.ParseAttributes: TToken;
+var
+  Tok: TToken;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'compact' then
+        FCompact := True
+      else if Tok.Text = 'verycompact' then
+        FCompact := True
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+procedure TOl.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  for I := 0 to FChildren.Count - 1 do
+    FChildren.Items[I].Linearize(APage, False);
+  if FEndOlSeen then
+    APage.AddElement(TEndOl.Create(FContext, Self, FLine, FCol));
+end;
+
+function TOl.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+  ItemCount: Int;
+begin
+  FCompact := False;
+  FEndOlSeen := False;
+  ItemCount := 0;
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if ParseInline(Tok) then
+      Continue;
+    if Tok.Kind <> ttTag then
+      Break;
+    case Tok.TagId of
+      utLI:
+        begin
+          Child := TOlLi.Create(FContext, Self, Tok.Line, Tok.Col,
+            ItemCount, FNestLevel);
+          Inc(ItemCount);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utEOL:
+        begin
+          // Recorded as a flag (not a child); Linearize emits a
+          // TEndOl element at the end.
+          FEndOlSeen := True;
+          Tok := SkipAttributes();
+          Break;
+        end;
+    else
+      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
+        IntToStr(Tok.Line));
+      Tok := SkipAttributes();
+    end;
+  end;
+  Result := Tok;
+end;
+
+constructor TOlLi.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int);
+var
+  Chars: string;
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FItemNumber := AItemNumber;
+  if ANestLevel mod 2 = 1 then
+  begin
+    Chars := AContext.OLChars();
+    if Chars = '' then
+      Chars := 'abcdefghijklmnopqrstuvwxyz';
+    FNumberText := Chr(OrdAt(Chars, AItemNumber mod Length(Chars)));
+    FCloserText := ')';
+  end
+  else
+  begin
+    FNumberText := IntToStr(AItemNumber + 1);
+    FCloserText := '.';
+  end;
+  AContext.AddToDict(FNumberText);
+  AContext.AddToDict(FCloserText);
+end;
+
+function TOlLi.NumberText: string;
+begin
+  Result := FNumberText;
+end;
+
+function TOlLi.CloserText: string;
+begin
+  Result := FCloserText;
+end;
+
+function TOlLi.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if ParseInline(Tok) then
+      Continue;
+    if (Tok.Kind = ttTag) and (Tok.TagId = utLI) then
+      // Next item: return to TOl, which creates the next TOlLi.
+      Break
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utEOL) then
+      Break
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utLP) then
+    begin
+      Child := TP.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TOlLi.BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+  var AToggleSpacing: Boolean);
+begin
+  ANeedNewCell := APage.AddTextToLD(FContext.GlobalIndex(FNumberText));
+  if APage.AddTextToLD(FContext.GlobalIndex(FCloserText)) then
+    ANeedNewCell := True;
+  AToggleSpacing := False;
+end;
+
+procedure TOlLi.BuildText(ACell: TCell);
+begin
+  // OlLi inserts Lm(indent) + P, then the number and closer words,
+  // then Lm(indent+3). Indent is 1 at the top level (nested lists
+  // are deferred), so the escapes use margins 1 and 4.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(1);
+  ACell.AddByte(CellEndParagraph);
+  ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FNumberText)));
+  ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FCloserText)));
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(4);
+end;
+
+function TEndOl.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TEndOl.BuildText(ACell: TCell);
+begin
+  // EOl::buildText: restore the left margin to 1.
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);

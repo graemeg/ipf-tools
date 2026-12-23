@@ -92,6 +92,7 @@ type
     function TocIndexByRes(ARes: UInt16): Int;
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
+    function OLChars: string;
   end;
 
 implementation
@@ -435,6 +436,11 @@ begin
   Result := TCell.Create(FHeader.MaxLocalIndex);
   Result.SetIndex(FCells.Count);
   FCells.Add(Result);
+end;
+
+function TDocument.OLChars: string;
+begin
+  Result := FNls.OLChars();
 end;
 
 function TDocument.HasNestedHeading(AElement: TElement): Boolean;
