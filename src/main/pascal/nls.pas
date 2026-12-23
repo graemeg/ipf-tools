@@ -3,9 +3,11 @@ unit nls;
 interface
 
 uses
-  SysUtils, Generics.Collections, Streams, util;
+  SysUtils, Generics.Collections, Streams, util, outbuffer;
 
 type
+  TBits32 = array[0..31] of Byte;
+
   // Port of nls.hpp/cpp. Holds the entity table (&name. -> character)
   // and the NLS text values (Note/Caution/Warning headings etc.).
   // Built-in defaults mirror helper/en_US.nls so a document can be
@@ -19,6 +21,7 @@ type
     FWarning: string;
     FReference: string;
     FolChars: string;
+    FBytes: UInt32;
     function LoadTextFile(const APath: string): string;
   public
     constructor Create;
@@ -32,6 +35,12 @@ type
     function WarningText: string;
     function ReferenceText: string;
     function OLChars: string;
+    // Writes the SBCS NLS table (CountryDef + TEXT/GRAPHIC grammar
+    // defs, 84 bytes) at the current position; returns its offset.
+    // DBCS grammar defs are out of scope for this SBCS-only port.
+    function Write(AOut: TOutBuffer): UInt32;
+    // Number of bytes written by the last Write call.
+    function ByteLength: UInt32;
   end;
 
 implementation
@@ -159,6 +168,58 @@ end;
 function TNls.OLChars: string;
 begin
   Result := FolChars;
+end;
+
+procedure WriteSbcsGrammarDef(AOut: TOutBuffer; AType: Byte;
+  const ABits: TBits32);
+var
+  I: Int;
+begin
+  AOut.PutWord(36);
+  AOut.PutByte(AType);
+  AOut.PutByte(0);
+  for I := 0 to 31 do
+    AOut.PutByte(ABits[I]);
+end;
+
+function TNls.Write(AOut: TOutBuffer): UInt32;
+var
+  TextBits: TBits32;
+  GraphicBits: TBits32;
+begin
+  // Default grammar bit tables, from Nls::SbcsGrammarDef::
+  // setDefaultBits: TEXT (defbits[0]) then GRAPHIC (defbits[1]).
+  TextBits[0] := $00; TextBits[1] := $00; TextBits[2] := $00;
+  TextBits[3] := $00; TextBits[4] := $00; TextBits[5] := $00;
+  TextBits[6] := $FF; TextBits[7] := $C0; TextBits[8] := $7F;
+  TextBits[9] := $FF; TextBits[10] := $FF; TextBits[11] := $E0;
+  TextBits[12] := $7F; TextBits[13] := $FF; TextBits[14] := $FF;
+  TextBits[15] := $E0;
+  GraphicBits[0] := $7F; GraphicBits[1] := $FF; GraphicBits[2] := $FF;
+  GraphicBits[3] := $FF; GraphicBits[16] := $FF; GraphicBits[17] := $FF;
+  GraphicBits[18] := $FF; GraphicBits[19] := $FF; GraphicBits[20] := $FF;
+  GraphicBits[21] := $FF; GraphicBits[22] := $FF; GraphicBits[23] := $FF;
+  GraphicBits[24] := $FF; GraphicBits[25] := $FF; GraphicBits[26] := $FF;
+  GraphicBits[27] := $FF; GraphicBits[28] := $FF; GraphicBits[29] := $FF;
+  GraphicBits[30] := $FF; GraphicBits[31] := $FF;
+  Result := UInt32(AOut.Position());
+  // CountryDef (defaults, as in CountryDef's constructor: no
+  // nlsconf.txt is consulted in this port).
+  AOut.PutWord(12);
+  AOut.PutByte(0);   // type CONTROL
+  AOut.PutByte(0);   // format
+  AOut.PutWord(256); // value
+  AOut.PutWord(1);   // country
+  AOut.PutWord(850); // code page
+  AOut.PutWord(0);   // reserved
+  WriteSbcsGrammarDef(AOut, 1, TextBits);    // type TEXT
+  WriteSbcsGrammarDef(AOut, 2, GraphicBits); // type GRAPHIC
+  FBytes := UInt32(AOut.Position()) - Result;
+end;
+
+function TNls.ByteLength: UInt32;
+begin
+  Result := FBytes;
 end;
 
 end.

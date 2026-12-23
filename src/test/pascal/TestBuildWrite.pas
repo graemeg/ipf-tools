@@ -22,6 +22,7 @@ type
     procedure TestListItemEncodesMargin;
     procedure TestWriteHeaderAndToc;
     procedure TestWriteResAndNameMaps;
+    procedure TestWriteSetsNlsHeader;
     procedure TestWriteDictContainsWords;
     procedure TestBuildNestedHeadingHasChildrenFlag;
   end;
@@ -231,6 +232,20 @@ begin
   // Title text follows the cell-index word.
   AssertEquals(Ord('H'), OrdAt(Data, 160));
   AssertEquals(Ord('e'), OrdAt(Data, 161));
+end;
+
+procedure TTestBuildWrite.TestWriteSetsNlsHeader;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  AssertEquals(84, Int(D.Header().NlsSize));
+  AssertTrue(D.Header().NlsOffset <> 0);
 end;
 
 procedure TTestBuildWrite.TestWriteResAndNameMaps;

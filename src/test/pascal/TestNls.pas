@@ -3,7 +3,7 @@ unit TestNls;
 interface
 
 uses
-  SysUtils, blaise.testing, Streams, nls;
+  SysUtils, blaise.testing, Streams, nls, outbuffer;
 
 type
   TTestNls = class(TTestCase)
@@ -13,6 +13,7 @@ type
     procedure TestEntityCharUnknownRaises;
     procedure TestTryEntityChar;
     procedure TestLoadNlsFileOverrides;
+    procedure TestWriteSbcsLayout;
   end;
 
 implementation
@@ -95,6 +96,63 @@ begin
   AssertEquals('Ref', N.ReferenceText());
   AssertEquals('CAUTION&colon.', N.CautionText());
   DeleteFile('wipfc-test.nls');
+end;
+
+procedure TTestNls.TestWriteSbcsLayout;
+var
+  N: TNls;
+  Buf: TOutBuffer;
+  Data: string;
+  I: Int;
+  TextBits: array[0..31] of Byte;
+  GraphicBits: array[0..31] of Byte;
+begin
+  TextBits[0] := $00; TextBits[1] := $00; TextBits[2] := $00;
+  TextBits[3] := $00; TextBits[4] := $00; TextBits[5] := $00;
+  TextBits[6] := $FF; TextBits[7] := $C0; TextBits[8] := $7F;
+  TextBits[9] := $FF; TextBits[10] := $FF; TextBits[11] := $E0;
+  TextBits[12] := $7F; TextBits[13] := $FF; TextBits[14] := $FF;
+  TextBits[15] := $E0;
+  GraphicBits[0] := $7F; GraphicBits[1] := $FF; GraphicBits[2] := $FF;
+  GraphicBits[3] := $FF; GraphicBits[16] := $FF; GraphicBits[17] := $FF;
+  GraphicBits[18] := $FF; GraphicBits[19] := $FF; GraphicBits[20] := $FF;
+  GraphicBits[21] := $FF; GraphicBits[22] := $FF; GraphicBits[23] := $FF;
+  GraphicBits[24] := $FF; GraphicBits[25] := $FF; GraphicBits[26] := $FF;
+  GraphicBits[27] := $FF; GraphicBits[28] := $FF; GraphicBits[29] := $FF;
+  GraphicBits[30] := $FF; GraphicBits[31] := $FF;
+  N := TNls.Create();
+  Buf := TOutBuffer.Create();
+  AssertEquals(0, Int(N.Write(Buf)));
+  Data := Buf.ToString();
+  AssertEquals(84, Length(Data));
+  // CountryDef: size 12, type CONTROL(0), format 0, value 256,
+  // country 1, code page 850 (0x0352), reserved 0.
+  AssertEquals(12, OrdAt(Data, 0));
+  AssertEquals(0, OrdAt(Data, 1));
+  AssertEquals(0, OrdAt(Data, 2));
+  AssertEquals(0, OrdAt(Data, 3));
+  AssertEquals(0, OrdAt(Data, 4));
+  AssertEquals(1, OrdAt(Data, 5));
+  AssertEquals(1, OrdAt(Data, 6));
+  AssertEquals(0, OrdAt(Data, 7));
+  AssertEquals(82, OrdAt(Data, 8));
+  AssertEquals(3, OrdAt(Data, 9));
+  AssertEquals(0, OrdAt(Data, 10));
+  AssertEquals(0, OrdAt(Data, 11));
+  // SBCS TEXT grammar def at 12: size 36, type TEXT(1), format 0.
+  AssertEquals(36, OrdAt(Data, 12));
+  AssertEquals(0, OrdAt(Data, 13));
+  AssertEquals(1, OrdAt(Data, 14));
+  AssertEquals(0, OrdAt(Data, 15));
+  for I := 0 to 31 do
+    AssertEquals(Ord(TextBits[I]), OrdAt(Data, 16 + I));
+  // SBCS GRAPHIC grammar def at 48: size 36, type GRAPHIC(2).
+  AssertEquals(36, OrdAt(Data, 48));
+  AssertEquals(0, OrdAt(Data, 49));
+  AssertEquals(2, OrdAt(Data, 50));
+  AssertEquals(0, OrdAt(Data, 51));
+  for I := 0 to 31 do
+    AssertEquals(Ord(GraphicBits[I]), OrdAt(Data, 52 + I));
 end;
 
 end.

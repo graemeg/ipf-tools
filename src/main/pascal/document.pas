@@ -1076,9 +1076,8 @@ begin
   WriteSynonyms(AOut);
   FHeader.IndexOffset := WriteIndex(AOut);
   FHeader.IcmdOffset := WriteICmd(AOut);
-  // NLS table serialization is deferred.
-  FHeader.NlsOffset := 0;
-  FHeader.NlsSize := 0;
+  FHeader.NlsOffset := FNls.Write(AOut);
+  FHeader.NlsSize := FNls.ByteLength();
   FExtHeader.StringsOffset := FStrings.Write(AOut);
   FExtHeader.StringsSize := UInt16(FStrings.Size());
   FExtHeader.DbOffset := 0;
