@@ -93,6 +93,9 @@ type
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
+    function NoteText: string;
+    function WarningText: string;
+    function CautionText: string;
   end;
 
 implementation
@@ -441,6 +444,21 @@ end;
 function TDocument.OLChars: string;
 begin
   Result := FNls.OLChars();
+end;
+
+function TDocument.NoteText: string;
+begin
+  Result := FNls.NoteText();
+end;
+
+function TDocument.WarningText: string;
+begin
+  Result := FNls.WarningText();
+end;
+
+function TDocument.CautionText: string;
+begin
+  Result := FNls.CautionText();
 end;
 
 function TDocument.HasNestedHeading(AElement: TElement): Boolean;
