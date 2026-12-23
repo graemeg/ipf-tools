@@ -19,9 +19,9 @@ unit document;
 interface
 
 uses
-  SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
+  SysUtils, Generics.Collections, Streams, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls, strings, gnames, extfiles;
+  controls, strings, gnames, extfiles, bitmap;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -56,11 +56,31 @@ type
     // first; built from IPFCIMBED in Create, mirroring
     // Document's _ipfcimbed_paths.
     FImbedPaths: TList<string>;
+    // :artwork search prefixes, same format, from IPFCARTWORK.
+    FArtworkPaths: TList<string>;
+    // Registered :artwork names, sorted (std::map order in the
+    // C++ original); FBitmapOffsets maps each to its offset
+    // within FBitmapBlob, FBitmapBlob holding the converted
+    // images in that order (built by MakeBitmaps in Build).
+    FBitmapNames: TList<string>;
+    FBitmapOffsets: TDictionary<string, UInt32>;
+    FBitmapBlob: string;
     // Generate the full-text-search table (default, as in the C++
     // original; -s turns it off).
     FSearchable: Boolean;
     FBigFts: Boolean;
+    procedure RebuildSearchPaths(AList: TList<string>;
+      const AEnvValue: string);
     procedure RebuildImbedPaths(const AEnvValue: string);
+    procedure RebuildArtworkPaths(const AEnvValue: string);
+    // Converts every registered :artwork file through IPFCARTWORK
+    // into FBitmapBlob (Document::makeBitmaps); runs in Build
+    // before pages are linearized, so cell encoding can resolve
+    // BitmapOffset. Failures record errors, offsets stay 0.
+    procedure MakeBitmaps;
+    // Appends FBitmapBlob to AOut, returning its start offset
+    // (Document::writeBitmaps); 0 when there are no bitmaps.
+    function WriteBitmaps(AOut: TOutBuffer): UInt32;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -131,11 +151,15 @@ type
     function AddExtFile(const AName: string): Boolean;
     function ExtFileIndex(const AName: string): Byte;
     function TocIndexByRes(ARes: UInt16): Int;
+    procedure AddBitmap(const AName: string);
     function BitmapOffset(const AName: string): UInt32;
     procedure PushImbed(const AFileName: string);
     // Replaces the .im search paths with the ':'/';' separated
     // list in AEnvValue (the IPFCIMBED format).
     procedure SetImbedSearchPaths(const AEnvValue: string);
+    // Replaces the :artwork search paths with the ':'/';'
+    // separated list in AEnvValue (the IPFCARTWORK format).
+    procedure SetArtworkSearchPaths(const AEnvValue: string);
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
@@ -186,16 +210,32 @@ begin
   FGNames := TGNames.Create();
   FImbedPaths := TList<string>.Create();
   RebuildImbedPaths(GetEnvironmentVariable('IPFCIMBED'));
+  FArtworkPaths := TList<string>.Create();
+  RebuildArtworkPaths(GetEnvironmentVariable('IPFCARTWORK'));
+  FBitmapNames := TList<string>.Create();
+  FBitmapOffsets := TDictionary<string, UInt32>.Create();
+  FBitmapBlob := '';
 end;
 
 procedure TDocument.RebuildImbedPaths(const AEnvValue: string);
+begin
+  RebuildSearchPaths(FImbedPaths, AEnvValue);
+end;
+
+procedure TDocument.RebuildArtworkPaths(const AEnvValue: string);
+begin
+  RebuildSearchPaths(FArtworkPaths, AEnvValue);
+end;
+
+procedure TDocument.RebuildSearchPaths(AList: TList<string>;
+  const AEnvValue: string);
 var
   Start: Int;
   Sep: Int;
   Piece: string;
 begin
-  FImbedPaths.Clear();
-  FImbedPaths.Add('');
+  AList.Clear();
+  AList.Add('');
   Start := 0;
   while Start <= Length(AEnvValue) do
   begin
@@ -209,7 +249,7 @@ begin
     begin
       if OrdAt(Piece, Length(Piece) - 1) <> OrdAt(DirectorySeparator, 0) then
         Piece := Piece + DirectorySeparator;
-      FImbedPaths.Add(Piece);
+      AList.Add(Piece);
     end;
     if Sep >= Length(AEnvValue) then
       Break;
@@ -220,6 +260,11 @@ end;
 procedure TDocument.SetImbedSearchPaths(const AEnvValue: string);
 begin
   RebuildImbedPaths(AEnvValue);
+end;
+
+procedure TDocument.SetArtworkSearchPaths(const AEnvValue: string);
+begin
+  RebuildArtworkPaths(AEnvValue);
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -573,11 +618,81 @@ begin
   FSearchable := AValue;
 end;
 
+procedure TDocument.AddBitmap(const AName: string);
+var
+  I: Int;
+begin
+  for I := 0 to FBitmapNames.Count - 1 do
+    if FBitmapNames.Items[I] = AName then
+      Exit;
+  I := 0;
+  while (I < FBitmapNames.Count) and
+        (CompareText(FBitmapNames.Items[I], AName) < 0) do
+    Inc(I);
+  FBitmapNames.Insert(I, AName);
+  FBitmapOffsets.Items[AName] := 0;
+end;
+
 function TDocument.BitmapOffset(const AName: string): UInt32;
 begin
-  // Bitmap file conversion is deferred (milestone 20): names
-  // resolve to offset 0 until writeBitmaps is ported.
+  if not FBitmapOffsets.TryGetValue(AName, Result) then
+    Result := 0;
+end;
+
+procedure TDocument.MakeBitmaps;
+var
+  Buf: TOutBuffer;
+  I: Int;
+  J: Int;
+  LastError: string;
+  Found: Boolean;
+  Data: string;
+  Reader: TStreamReader;
+begin
+  FBitmapBlob := '';
+  for I := 0 to FBitmapNames.Count - 1 do
+    FBitmapOffsets.Items[FBitmapNames.Items[I]] := 0;
+  if FBitmapNames.Count = 0 then
+    Exit;
+  Buf := TOutBuffer.Create();
+  for I := 0 to FBitmapNames.Count - 1 do
+  begin
+    Found := False;
+    LastError := '';
+    for J := 0 to FArtworkPaths.Count - 1 do
+    begin
+      try
+        Reader := TStreamReader.Create(TFileInputStream.Create(
+          FArtworkPaths.Items[J] + FBitmapNames.Items[I]));
+        try
+          Data := Reader.ReadAll();
+        finally
+          Reader.Free();
+        end;
+        FBitmapOffsets.Items[FBitmapNames.Items[I]] :=
+          UInt32(Buf.Position());
+        TBitmap.CreateFromData(Data).Write(Buf);
+        Found := True;
+        Break;
+      except
+        on E: Exception do
+          LastError := E.Message;
+      end;
+    end;
+    if not Found then
+      RecordError('Cannot open bitmap ' + FBitmapNames.Items[I] +
+        ': ' + LastError);
+  end;
+  FBitmapBlob := Buf.ToString();
+end;
+
+function TDocument.WriteBitmaps(AOut: TOutBuffer): UInt32;
+begin
   Result := 0;
+  if FBitmapBlob = '' then
+    Exit;
+  Result := UInt32(AOut.Position());
+  AOut.PutString(FBitmapBlob);
 end;
 
 procedure TDocument.PushImbed(const AFileName: string);
@@ -848,6 +963,7 @@ begin
     AttachI2(FI2List.Items[I]);
   FDict.Convert(FPages.Count);
   FExtFiles.Convert();
+  MakeBitmaps();
   for I := 0 to FPages.Count - 1 do
     FPages.Items[I].Linearize();
   for I := 0 to FPages.Count - 1 do
@@ -1105,7 +1221,7 @@ begin
   FHeader.NameOffset := WriteNameMap(AOut);
   FExtHeader.GNameOffset := FGNames.Write(AOut, FDict);
   FExtHeader.GNameCount := UInt16(FGNames.Count());
-  FHeader.ImageOffset := 0;
+  FHeader.ImageOffset := WriteBitmaps(AOut);
   FHeader.TocCount := UInt16(FPages.Count);
   FHeader.TocOffset := WriteTOCs(AOut, TocOffsets);
   FHeader.TocOffsetOffset := WriteTOCOffsets(AOut, TocOffsets);

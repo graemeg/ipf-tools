@@ -3,25 +3,66 @@ unit TestArtwork;
 interface
 
 uses
-  SysUtils, blaise.testing, document, elements, cell;
+  SysUtils, blaise.testing, Streams, document, elements, cell, outbuffer,
+  bitmap;
 
 type
   TTestArtwork = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
+    procedure WriteBinaryFile(const APath: string; const AContent: string);
+    function Win16Bmp: string;
+    procedure WritePic(const APath: string);
   published
     procedure TestCGraphicEncodesMonospaced;
     procedure TestArtworkEncodesBitmapImage;
     procedure TestArtworkAlignAndFitFlags;
     procedure TestArtworkWithArtlinkIsHypergraphic;
     procedure TestArtlinkLinkEncodesHypergraphic;
+    procedure TestSecondBitmapGetsNonzeroOffset;
+    procedure TestArtworkWritesImageBlob;
+    procedure TestArtworkSearchesArtworkPaths;
+    procedure TestArtworkMissingFileRecordsError;
   end;
 
 implementation
 
+// Minimal 8x1 1bpp Win16 BMP (14 + 12 + 6 palette + 4 pixel bytes).
+function TTestArtwork.Win16Bmp: string;
+begin
+  Result := 'BM' +
+    Chr(36) + Chr(0) + Chr(0) + Chr(0) + Chr(0) + Chr(0) +
+    Chr(0) + Chr(0) + Chr(32) + Chr(0) + Chr(0) + Chr(0) +
+    Chr(12) + Chr(0) + Chr(0) + Chr(0) +
+    Chr(8) + Chr(0) + Chr(1) + Chr(0) + Chr(1) + Chr(0) + Chr(1) + Chr(0) +
+    Chr(0) + Chr(0) + Chr(0) + Chr(255) + Chr(255) + Chr(255) +
+    Chr($AA) + Chr(0) + Chr(0) + Chr(0);
+end;
+
+procedure TTestArtwork.WriteBinaryFile(const APath: string;
+  const AContent: string);
+var
+  FileOut: TFileOutputStream;
+begin
+  FileOut := TFileOutputStream.Create(APath, fmCreate);
+  try
+    if Length(AContent) > 0 then
+      FileOut.Write(Pointer(AContent), Length(AContent));
+    FileOut.Flush();
+  finally
+    FileOut.Close();
+  end;
+end;
+
+procedure TTestArtwork.WritePic(const APath: string);
+begin
+  WriteBinaryFile(APath, Win16Bmp());
+end;
+
 function TTestArtwork.ParseBuilt(const ASource: string): TDocument;
 begin
+  WritePic('wipfc-test-pic.bmp');
   Result := TDocument.Create();
   Result.ParseString(ASource);
   Result.Build();
@@ -60,7 +101,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1. Heading' + #10 +
-    ':artwork name="pic.bmp".' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
@@ -82,7 +123,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1. Heading' + #10 +
-    ':artwork name="pic.bmp" align=center fit.' + #10 +
+    ':artwork name="wipfc-test-pic.bmp" align=center fit.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
@@ -98,7 +139,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 id=target. Target' + #10 +
     ':h1. Heading' + #10 +
-    ':artwork name="pic.bmp".' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
     ':eartlink.' + #10 +
@@ -124,7 +165,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 id=target. Target' + #10 +
     ':h1. Heading' + #10 +
-    ':artwork name="pic.bmp".' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
     ':eartlink.' + #10 +
@@ -139,6 +180,80 @@ begin
        (CellByte(C, I + 2) = 4) and (CellByte(C, I + 3) = 0) then
       Found := True;
   AssertTrue(Found);
+end;
+
+procedure TTestArtwork.TestSecondBitmapGetsNonzeroOffset;
+var
+  D: TDocument;
+  C: TCell;
+  Buf: TOutBuffer;
+  FirstSize: Int;
+begin
+  WritePic('wipfc-test-pic2.bmp');
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. First' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':h1. Second' + #10 +
+    ':artwork name="wipfc-test-pic2.bmp".' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  TBitmap.CreateFromData(Win16Bmp()).Write(Buf);
+  FirstSize := Buf.Size();
+  C := D.CellAt(1);
+  AssertEquals(FirstSize, CellByte(C, 4) + 256 * CellByte(C, 5) +
+    65536 * CellByte(C, 6) + 16777216 * CellByte(C, 7));
+end;
+
+procedure TTestArtwork.TestArtworkWritesImageBlob;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  Data := Buf.ToString();
+  AssertTrue(Int(D.Header().ImageOffset) > 0);
+  AssertEquals(Ord('b'), OrdAt(Data, Int(D.Header().ImageOffset)));
+  AssertEquals(Ord('M'), OrdAt(Data, Int(D.Header().ImageOffset) + 1));
+end;
+
+procedure TTestArtwork.TestArtworkSearchesArtworkPaths;
+var
+  D: TDocument;
+begin
+  ForceDirectories('wipfc-test-artwork-dir');
+  WritePic('wipfc-test-artwork-dir' + DirectorySeparator +
+    'wipfc-test-search.bmp');
+  D := TDocument.Create();
+  D.SetArtworkSearchPaths('wipfc-test-artwork-dir');
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-search.bmp".' + #10 +
+    ':euserdoc.' + #10);
+  D.Build();
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(0, Int(D.BitmapOffset('wipfc-test-search.bmp')));
+end;
+
+procedure TTestArtwork.TestArtworkMissingFileRecordsError;
+var
+  D: TDocument;
+begin
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-no-such.bmp".' + #10 +
+    ':euserdoc.' + #10);
+  D.Build();
+  AssertTrue(D.ErrorCount() > 0);
+  AssertEquals(0, Int(D.BitmapOffset('wipfc-test-no-such.bmp')));
 end;
 
 end.

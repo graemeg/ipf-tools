@@ -80,8 +80,11 @@ type
     procedure AddI2(AItem: TElement);
     procedure RegisterIndexId(const AKey: string; AItem: TElement);
     procedure AddSynonym(const AKey: string; AWords: TList<string>);
-    // Bitmap image offset for an :artwork name; 0 while bitmap
-    // file conversion is deferred (milestone 20).
+    // Register an :artwork bitmap name for conversion in Build
+    // (milestone 28), mirroring Document::addBitmap.
+    procedure AddBitmap(const AName: string);
+    // Bitmap image offset for an :artwork name within the image
+    // blob written by Write; 0 when unknown or unconverted.
     function BitmapOffset(const AName: string): UInt32;
     // Push an .im imbedded file onto the input stack; records an
     // error (and parses on without it) when the file cannot be
@@ -756,8 +759,8 @@ type
   end;
 
   // :artwork: a bitmap image (optionally a hypergraphic when
-  // followed by :artlink or given linkfile=). Bitmap file
-  // conversion is deferred; BitmapOffset returns 0.
+  // followed by :artlink or given linkfile=). Names register via
+  // AddBitmap and are converted by TDocument.MakeBitmaps.
   TArtwork = class(TTag)
   private
     FName: string;
@@ -5310,6 +5313,11 @@ var
   Tok: TToken;
 begin
   Tok := ParseAttributes();
+  if FName = '' then
+    FContext.RecordError('Bitmap filename missing at line ' +
+      IntToStr(FLine))
+  else
+    FContext.AddBitmap(FName);
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
   begin
