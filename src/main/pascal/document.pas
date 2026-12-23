@@ -20,7 +20,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
-  elements, gdict, nls, util;
+  elements, gdict, nls, util, ipfheader, outbuffer, cell;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -33,6 +33,12 @@ type
     FNameits: TDictionary<string, string>;
     FTitle: string;
     FHeaderCutOff: Int;
+    FHeader: TIpfHeader;
+    FExtHeader: TIpfExtHeader;
+    FCells: TList<TCell>;
+    FResMap: TDictionary<UInt16, Int>;
+    FNameMap: TDictionary<string, Int>;
+    FBuilt: Boolean;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -40,12 +46,29 @@ type
     // Parses a :title tag (opening token already consumed) and
     // returns the first token after the title line.
     function ParseTitle: TToken;
+    // Fills a page's TOC flags/title and registers its res/id/name.
+    procedure BuildPageTOC(APage: TPage; APageIndex: Int);
+    procedure RegisterNameOrId(const AKey: string; APageIndex: Int);
+    function HasNestedHeading(AElement: TElement): Boolean;
+    // Write helpers, mirroring Document::write* in the C++ original.
+    function WriteResMap(AOut: TOutBuffer): UInt32;
+    function WriteNameMap(AOut: TOutBuffer): UInt32;
+    function WriteTOCs(AOut: TOutBuffer; ATocOffsets: TList<UInt32>): UInt32;
+    function WriteTOCOffsets(AOut: TOutBuffer;
+      ATocOffsets: TList<UInt32>): UInt32;
+    function WriteCellOffsets(AOut: TOutBuffer;
+      ACellOffsets: TList<UInt32>): UInt32;
   public
     constructor Create;
     // Parse IPF source from a string, building the page DOM.
     // Raises Exception when :userdoc. is missing or input ends
     // before :euserdoc.
     procedure ParseString(const ASource: string);
+    // Linearizes pages, builds local dictionaries and encodes cells.
+    procedure Build;
+    // Writes the .hlp file image into AOut (header rewritten last).
+    // Requires Build first.
+    procedure Write(AOut: TOutBuffer);
     function PageCount: Int;
     function PageAt(AIndex: Int): TPage;
     function ErrorCount: Int;
@@ -53,6 +76,10 @@ type
     function Dict: TGlobalDictionary;
     function Title: string;
     function NlsTable: TNls;
+    function Header: TIpfHeader;
+    function ExtHeader: TIpfExtHeader;
+    function CellCount: Int;
+    function CellAt(AIndex: Int): TCell;
     // IParseContext implementation.
     function NextToken: TToken;
     procedure RecordError(const AMessage: string);
@@ -61,6 +88,10 @@ type
     function EntityChar(const AKey: string; var AChar: string): Boolean;
     function HeaderCutOff: Int;
     procedure DefineNameit(const ACommandText: string);
+    function GlobalIndex(const AText: string): UInt16;
+    function TocIndexByRes(ARes: UInt16): Int;
+    function TocIndexById(const AKey: string): Int;
+    function CreateCell: TCell;
   end;
 
 implementation
@@ -75,6 +106,12 @@ begin
   FNameits := TDictionary<string, string>.Create();
   FTitle := '';
   FHeaderCutOff := 3;
+  FHeader := TIpfHeader.Create();
+  FExtHeader := TIpfExtHeader.Create();
+  FCells := TList<TCell>.Create();
+  FResMap := TDictionary<UInt16, Int>.Create();
+  FNameMap := TDictionary<string, Int>.Create();
+  FBuilt := False;
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -145,6 +182,10 @@ begin
   FErrors.Clear();
   FNameits.Clear();
   FTitle := '';
+  FCells.Clear();
+  FResMap.Clear();
+  FNameMap.Clear();
+  FBuilt := False;
 
   // Before :userdoc only comments, .nameit commands and
   // whitespace are allowed.
@@ -190,13 +231,13 @@ begin
           begin
             Head := THn.Create(Self, nil, Tok.Line, Tok.Col,
               Ord(Tok.TagId) - Ord(utH1) + 1);
-            FPages.Add(TPage.Create(Head));
+            FPages.Add(TPage.Create(Head, Self));
             Tok := Head.Parse(Tok);
           end;
         utFn:
           begin
             Head := TFn.Create(Self, nil, Tok.Line, Tok.Col);
-            FPages.Add(TPage.Create(Head));
+            FPages.Add(TPage.Create(Head, Self));
             Tok := Head.Parse(Tok);
           end;
         utBadTag:
@@ -350,6 +391,296 @@ begin
     if Symbol <> StrUpper(Symbol) then
       FNameits.Items['&' + StrUpper(Symbol) + '.'] := Text;
   end;
+end;
+
+function TDocument.Header: TIpfHeader;
+begin
+  Result := FHeader;
+end;
+
+function TDocument.ExtHeader: TIpfExtHeader;
+begin
+  Result := FExtHeader;
+end;
+
+function TDocument.CellCount: Int;
+begin
+  Result := FCells.Count;
+end;
+
+function TDocument.CellAt(AIndex: Int): TCell;
+begin
+  Result := FCells.Items[AIndex];
+end;
+
+function TDocument.GlobalIndex(const AText: string): UInt16;
+begin
+  Result := FDict.FindIndex(AText);
+end;
+
+function TDocument.TocIndexByRes(ARes: UInt16): Int;
+begin
+  if not FResMap.TryGetValue(ARes, Result) then
+    Result := -1;
+end;
+
+function TDocument.TocIndexById(const AKey: string): Int;
+begin
+  if not FNameMap.TryGetValue(AKey, Result) then
+    Result := -1;
+end;
+
+function TDocument.CreateCell: TCell;
+begin
+  Result := TCell.Create(FHeader.MaxLocalIndex);
+  Result.SetIndex(FCells.Count);
+  FCells.Add(Result);
+end;
+
+function TDocument.HasNestedHeading(AElement: TElement): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to AElement.ChildCount() - 1 do
+  begin
+    if AElement.ChildAt(I) is THn then
+      Exit(True)
+    else if HasNestedHeading(AElement.ChildAt(I)) then
+      Exit(True);
+  end;
+end;
+
+procedure TDocument.RegisterNameOrId(const AKey: string; APageIndex: Int);
+begin
+  if AKey = '' then
+    Exit;
+  if FNameMap.ContainsKey(AKey) then
+    RecordError('Duplicate id/name ' + AKey)
+  else
+    FNameMap.Items[AKey] := APageIndex;
+end;
+
+procedure TDocument.BuildPageTOC(APage: TPage; APageIndex: Int);
+var
+  Hn: THn;
+  Fn: TFn;
+  Flags: Byte;
+begin
+  if APage.Head is THn then
+  begin
+    Hn := APage.Head as THn;
+    Flags := Byte(Hn.Level());
+    if HasNestedHeading(APage.Head) then
+      Flags := Flags or $80;
+    APage.SetTocFlags(Flags);
+    APage.SetTitle(Hn.TitleText());
+    if Hn.Res() <> 0 then
+    begin
+      if FResMap.ContainsKey(Hn.Res()) then
+        RecordError('Duplicate res ' + IntToStr(Int(Hn.Res())))
+      else
+        FResMap.Items[Hn.Res()] := APageIndex;
+    end;
+    RegisterNameOrId(Hn.Id(), APageIndex);
+    RegisterNameOrId(Hn.Name(), APageIndex);
+  end
+  else if APage.Head is TFn then
+  begin
+    Fn := APage.Head as TFn;
+    APage.SetTocFlags(0);
+    APage.SetTitle('');
+    RegisterNameOrId(Fn.Id(), APageIndex);
+  end;
+end;
+
+procedure TDocument.Build;
+var
+  I: Int;
+  J: Int;
+begin
+  FCells.Clear();
+  FResMap.Clear();
+  FNameMap.Clear();
+  FHeader.Title := FTitle;
+  for I := 0 to FPages.Count - 1 do
+  begin
+    FPages.Items[I].SetIndex(I);
+    BuildPageTOC(FPages.Items[I], I);
+  end;
+  FDict.Convert(FPages.Count);
+  for I := 0 to FPages.Count - 1 do
+    FPages.Items[I].Linearize();
+  for I := 0 to FPages.Count - 1 do
+    FPages.Items[I].BuildLocalDictionary();
+  for J := 0 to FCells.Count - 1 do
+    FCells.Items[J].Build();
+  FBuilt := True;
+end;
+
+function TDocument.WriteResMap(AOut: TOutBuffer): UInt32;
+var
+  Keys: TList<UInt16>;
+  I: Int;
+  J: Int;
+  Temp: UInt16;
+begin
+  Result := 0;
+  if FResMap.Count = 0 then
+    Exit;
+  Keys := TList<UInt16>.Create();
+  for I := 0 to FResMap.Count - 1 do
+    Keys.Add(FResMap.Keys().Items[I]);
+  // Insertion sort ascending (res maps are small).
+  for I := 1 to Keys.Count - 1 do
+  begin
+    Temp := Keys.Items[I];
+    J := I - 1;
+    while (J >= 0) and (Keys.Items[J] > Temp) do
+    begin
+      Keys.Items[J + 1] := Keys.Items[J];
+      Dec(J);
+    end;
+    Keys.Items[J + 1] := Temp;
+  end;
+  Result := UInt32(AOut.Position());
+  for I := 0 to Keys.Count - 1 do
+    AOut.PutWord(Keys.Items[I]);
+  for I := 0 to Keys.Count - 1 do
+    AOut.PutWord(UInt16(FResMap.Items[Keys.Items[I]]));
+end;
+
+function TDocument.WriteNameMap(AOut: TOutBuffer): UInt32;
+var
+  Keys: TList<string>;
+  I: Int;
+  J: Int;
+  Temp: string;
+begin
+  Result := 0;
+  if FNameMap.Count = 0 then
+    Exit;
+  Keys := TList<string>.Create();
+  for I := 0 to FNameMap.Count - 1 do
+    Keys.Add(FNameMap.Keys().Items[I]);
+  // Sort by global dictionary index, as the C++ map does.
+  for I := 1 to Keys.Count - 1 do
+  begin
+    Temp := Keys.Items[I];
+    J := I - 1;
+    while (J >= 0) and (FDict.FindIndex(Keys.Items[J]) >
+                        FDict.FindIndex(Temp)) do
+    begin
+      Keys.Items[J + 1] := Keys.Items[J];
+      Dec(J);
+    end;
+    Keys.Items[J + 1] := Temp;
+  end;
+  Result := UInt32(AOut.Position());
+  for I := 0 to Keys.Count - 1 do
+    AOut.PutWord(FDict.FindIndex(Keys.Items[I]));
+  for I := 0 to Keys.Count - 1 do
+    AOut.PutWord(UInt16(FNameMap.Items[Keys.Items[I]]));
+end;
+
+function TDocument.WriteTOCs(AOut: TOutBuffer;
+  ATocOffsets: TList<UInt32>): UInt32;
+var
+  I: Int;
+begin
+  Result := UInt32(AOut.Position());
+  FHeader.TocSize := 0;
+  for I := 0 to FPages.Count - 1 do
+  begin
+    ATocOffsets.Add(FPages.Items[I].Write(AOut));
+    FHeader.TocSize := FHeader.TocSize + UInt32(FPages.Items[I].TocSize());
+  end;
+end;
+
+function TDocument.WriteTOCOffsets(AOut: TOutBuffer;
+  ATocOffsets: TList<UInt32>): UInt32;
+var
+  I: Int;
+begin
+  Result := 0;
+  if ATocOffsets.Count = 0 then
+    Exit;
+  Result := UInt32(AOut.Position());
+  for I := 0 to ATocOffsets.Count - 1 do
+    AOut.PutDWord(ATocOffsets.Items[I]);
+end;
+
+function TDocument.WriteCellOffsets(AOut: TOutBuffer;
+  ACellOffsets: TList<UInt32>): UInt32;
+var
+  I: Int;
+begin
+  Result := 0;
+  if ACellOffsets.Count = 0 then
+    Exit;
+  Result := UInt32(AOut.Position());
+  for I := 0 to ACellOffsets.Count - 1 do
+    AOut.PutDWord(ACellOffsets.Items[I]);
+end;
+
+procedure TDocument.Write(AOut: TOutBuffer);
+var
+  TocOffsets: TList<UInt32>;
+  CellOffsets: TList<UInt32>;
+  I: Int;
+  ExtStart: Int;
+begin
+  if not FBuilt then
+    raise Exception.Create('TDocument.Write called before Build');
+  TocOffsets := TList<UInt32>.Create();
+  CellOffsets := TList<UInt32>.Create();
+  FHeader.WriteTo(AOut);
+  FHeader.PanelCount := UInt16(FResMap.Count);
+  FHeader.PanelOffset := WriteResMap(AOut);
+  FHeader.NameCount := UInt16(FNameMap.Count);
+  FHeader.NameOffset := WriteNameMap(AOut);
+  // Global names (gnames), images, synonyms, index and icmd are
+  // deferred: their sections stay empty, as in Document::write.
+  FExtHeader.GNameOffset := 0;
+  FExtHeader.GNameCount := 0;
+  FHeader.ImageOffset := 0;
+  FHeader.TocCount := UInt16(FPages.Count);
+  FHeader.TocOffset := WriteTOCs(AOut, TocOffsets);
+  FHeader.TocOffsetOffset := WriteTOCOffsets(AOut, TocOffsets);
+  FHeader.IndexCount := 0;
+  FHeader.IndexOffset := 0;
+  FHeader.IndexSize := 0;
+  FHeader.IcmdCount := 0;
+  FHeader.IcmdOffset := 0;
+  FHeader.IcmdSize := 0;
+  // NLS table serialization is deferred.
+  FHeader.NlsOffset := 0;
+  FHeader.NlsSize := 0;
+  FExtHeader.StringsOffset := 0;
+  FExtHeader.StringsSize := 0;
+  FExtHeader.DbOffset := 0;
+  FExtHeader.DbCount := 0;
+  FExtHeader.DbSize := 0;
+  FExtHeader.FontOffset := 0;
+  FExtHeader.FontCount := 0;
+  FExtHeader.CtrlOffset := 0;
+  FExtHeader.CtrlSize := 0;
+  FHeader.DictOffset := FDict.Write(AOut);
+  FHeader.DictSize := FDict.Length();
+  FHeader.DictCount := UInt16(FDict.Size());
+  for I := 0 to FCells.Count - 1 do
+    CellOffsets.Add(FCells.Items[I].Write(AOut));
+  FHeader.CellCount := UInt16(FCells.Count);
+  FHeader.CellOffsetOffset := WriteCellOffsets(AOut, CellOffsets);
+  // Child (split) windows are not produced by this subset.
+  FExtHeader.ChildPagesOffset := 0;
+  FExtHeader.ChildPagesSize := 0;
+  ExtStart := AOut.Position();
+  FExtHeader.WriteTo(AOut);
+  FHeader.ExtOffset := UInt32(ExtStart);
+  // Rewrite the header now that every offset is known.
+  FHeader.WriteTo(AOut);
+  AOut.Seek(AOut.Size());
 end;
 
 end.

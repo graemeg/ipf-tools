@@ -22,9 +22,12 @@ unit elements;
 interface
 
 uses
-  SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls, util;
+  SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls,
+  util, outbuffer;
 
 type
+  TPage = class;
+
   // Services elements need from the document, without depending on
   // the TDocument class. Implemented by TDocument (document.pas).
   IParseContext = interface
@@ -41,9 +44,17 @@ type
     // Register a .nameit command (lexer text after the '.nameit'
     // prefix, trailing '.' already stripped by the lexer).
     procedure DefineNameit(const ACommandText: string);
+    // Global dictionary index of an interned word (after Build's
+    // Convert call); raises when absent.
+    function GlobalIndex(const AText: string): UInt16;
+    // Page (TOC) index for a res / id / name; -1 when unknown.
+    function TocIndexByRes(ARes: UInt16): Int;
+    function TocIndexById(const AKey: string): Int;
+    // Creates and registers a new cell (used by TPage during Build).
+    function CreateCell: TCell;
   end;
 
-  TElement = class
+  TElement = class(TObject, IBuildable)
   protected
     FContext: IParseContext;
     FParent: TElement;
@@ -60,7 +71,15 @@ type
     // Parses the element. ATok is the (already consumed) opening
     // token; returns the first token not consumed by this element.
     function Parse(ATok: TToken): TToken; virtual; abstract;
-    // Milestone 4b hook: encode this element into a cell.
+    // Adds this element (and, for containers, its children) to the
+    // page's flat element list, mirroring Tag::linearize.
+    procedure Linearize(APage: TPage; ARoot: Boolean); virtual;
+    // Adds dict words to the page's current cell local dictionary.
+    // ANeedNewCell is True when the dictionary is full (the caller
+    // rolls over to a fresh cell and retries).
+    procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+      var AToggleSpacing: Boolean); virtual;
+    // Encodes this element into a cell.
     procedure BuildText(ACell: TCell); virtual;
   end;
 
@@ -81,6 +100,7 @@ type
     function ParseInline(var ATok: TToken): Boolean; virtual;
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
   TTextWord = class(TTag)
@@ -89,6 +109,9 @@ type
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; const AText: string);
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+      var AToggleSpacing: Boolean); override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TPunctuation = class(TTag)
@@ -97,14 +120,25 @@ type
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; const AText: string);
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+      var AToggleSpacing: Boolean); override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TEntity = class(TTag)
+  private
+    // Resolved expansion text (.nameit) or single entity character
+    // when it is a dict word; '' when neither applies.
+    FExpansion: string;
+    FDictText: string;
   public
     Text: string;
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; const AText: string);
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+      var AToggleSpacing: Boolean); override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   THpn = class(TTag)
@@ -115,6 +149,7 @@ type
       ALine: Int; ACol: Int; ALevel: Int);
     function Level: Int;
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TEHpn = class(TTag)
@@ -125,26 +160,42 @@ type
       ALine: Int; ACol: Int; ALevel: Int);
     function Level: Int;
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TLink = class(TTag)
+  private
+    FRefId: string;
+    FRes: UInt16;
+    FHasDatabase: Boolean;
+    function ParseAttributes: TToken; override;
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TEndLink = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TLm = class(TTag)
+  private
+    FMargin: Byte;
+    function ParseAttributes: TToken; override;
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TRm = class(TTag)
+  private
+    FMargin: Byte;
+    function ParseAttributes: TToken; override;
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   // Inline tags with no 4a behaviour of their own (hide, ehide,
@@ -157,6 +208,7 @@ type
   TP = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   THn = class(TTag)
@@ -178,6 +230,7 @@ type
     function IsGlobal: Boolean;
     function TitleText: string;
     function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
   TFn = class(TTag)
@@ -187,28 +240,65 @@ type
   public
     function Id: string;
     function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
   TUl = class(TTag)
   private
     FCompact: Boolean;
+    FEndUlSeen: Boolean;
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
   TUlLi = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
-  // A compiled page: the head element (THn or TFn) plus, in 4b,
-  // its cells. Kept here so document.pas needs no forward unit.
+  TEndUl = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  // A compiled page: the head element (THn or TFn), its flat element
+  // list, TOC data and the indexes of its cells.
   TPage = class
   private
     FHead: TElement;
+    FContext: IParseContext;
+    FIndex: Int;
+    FTitle: string;
+    FTocFlags: Byte;
+    FElements: TList<TElement>;
+    FCells: TList<UInt16>;
+    FCurrentCell: TCell;
   public
-    constructor Create(AHead: TElement);
+    constructor Create(AHead: TElement; AContext: IParseContext);
     property Head: TElement read FHead;
+    function Index: Int;
+    procedure SetIndex(AIndex: Int);
+    function Title: string;
+    procedure SetTitle(const ATitle: string);
+    function TocFlags: Byte;
+    procedure SetTocFlags(AFlags: Byte);
+    function CellCount: Int;
+    function CellIndexAt(AIndex: Int): UInt16;
+    function TocSize: Int;
+    function CurrentCell: TCell;
+    // Adds an element to this page's flat list (Page::addElement).
+    procedure AddElement(AElement: TElement);
+    // Adds a global dict index to the current cell's local
+    // dictionary; True when the dictionary is full.
+    function AddTextToLD(AIndex: UInt16): Boolean;
+    procedure Linearize;
+    procedure BuildLocalDictionary;
+    // Writes the TOC entry (flags, cell indexes, title).
+    // Returns the start position.
+    function Write(AOut: TOutBuffer): UInt32;
   end;
 
 implementation
@@ -244,9 +334,31 @@ begin
   Result := FParent;
 end;
 
+procedure TElement.Linearize(APage: TPage; ARoot: Boolean);
+begin
+  APage.AddElement(Self);
+end;
+
+procedure TElement.BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+  var AToggleSpacing: Boolean);
+begin
+  ANeedNewCell := False;
+  AToggleSpacing := False;
+end;
+
 procedure TElement.BuildText(ACell: TCell);
 begin
-  // Milestone 4b: subclasses encode their cell bytes here.
+  // Leaf elements with no cell encoding (headings, containers
+  // handled by their children).
+end;
+
+procedure TTag.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  APage.AddElement(Self);
+  for I := 0 to FChildren.Count - 1 do
+    FChildren.Items[I].Linearize(APage, False);
 end;
 
 function TTag.Parse(ATok: TToken): TToken;
@@ -450,16 +562,43 @@ begin
   Result := FContext.NextToken();
 end;
 
+procedure TTextWord.BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+  var AToggleSpacing: Boolean);
+begin
+  ANeedNewCell := APage.AddTextToLD(FContext.GlobalIndex(Text));
+  AToggleSpacing := False;
+end;
+
+procedure TTextWord.BuildText(ACell: TCell);
+begin
+  ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(Text)));
+end;
+
 constructor TPunctuation.Create(AContext: IParseContext; AParent: TElement;
   ALine: Int; ACol: Int; const AText: string);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   Text := AText;
+  // Punctuation is a dict word in the C++ model (Punctuation
+  // extends Text), so intern it like a word.
+  FContext.AddToDict(AText);
 end;
 
 function TPunctuation.Parse(ATok: TToken): TToken;
 begin
   Result := FContext.NextToken();
+end;
+
+procedure TPunctuation.BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+  var AToggleSpacing: Boolean);
+begin
+  ANeedNewCell := APage.AddTextToLD(FContext.GlobalIndex(Text));
+  AToggleSpacing := False;
+end;
+
+procedure TPunctuation.BuildText(ACell: TCell);
+begin
+  ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(Text)));
 end;
 
 constructor TEntity.Create(AContext: IParseContext; AParent: TElement;
@@ -471,17 +610,86 @@ end;
 
 function TEntity.Parse(ATok: TToken): TToken;
 var
-  Expansion: string;
   Ch: string;
 begin
-  if FContext.NameitLookup(Text, Expansion) then
-    AddExpandedWords(FContext, Expansion)
+  FExpansion := '';
+  FDictText := '';
+  if FContext.NameitLookup(Text, FExpansion) then
+    AddExpandedWords(FContext, FExpansion)
   else if not FContext.EntityChar(Text, Ch) then
     FContext.RecordError('Undefined entity ' + Text + ' at line ' +
       IntToStr(ATok.Line))
   else if not IsPunctByte(OrdAt(Ch, 0)) then
+  begin
     FContext.AddToDict(Ch);
+    FDictText := Ch;
+  end;
   Result := FContext.NextToken();
+end;
+
+// Adds each maximal word-character run of AText to the page's
+// current local dictionary; sets ANeedNewCell when one is full.
+procedure AddExpansionToLD(AContext: IParseContext; APage: TPage;
+  const AText: string; var ANeedNewCell: Boolean);
+var
+  B: Byte;
+  Word: string;
+begin
+  Word := '';
+  for B in AText do
+  begin
+    if IsWordByte(B) then
+      Word := Word + Chr(B)
+    else if Word <> '' then
+    begin
+      if APage.AddTextToLD(AContext.GlobalIndex(Word)) then
+        ANeedNewCell := True;
+      Word := '';
+    end;
+  end;
+  if Word <> '' then
+    if APage.AddTextToLD(AContext.GlobalIndex(Word)) then
+      ANeedNewCell := True;
+end;
+
+procedure TEntity.BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+  var AToggleSpacing: Boolean);
+begin
+  AToggleSpacing := False;
+  if FExpansion <> '' then
+  begin
+    ANeedNewCell := False;
+    AddExpansionToLD(FContext, APage, FExpansion, ANeedNewCell);
+  end
+  else if FDictText <> '' then
+    ANeedNewCell := APage.AddTextToLD(FContext.GlobalIndex(FDictText))
+  else
+    ANeedNewCell := False;
+end;
+
+procedure TEntity.BuildText(ACell: TCell);
+var
+  B: Byte;
+  Word: string;
+begin
+  if FExpansion <> '' then
+  begin
+    Word := '';
+    for B in FExpansion do
+    begin
+      if IsWordByte(B) then
+        Word := Word + Chr(B)
+      else if Word <> '' then
+      begin
+        ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(Word)));
+        Word := '';
+      end;
+    end;
+    if Word <> '' then
+      ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(Word)));
+  end
+  else if FDictText <> '' then
+    ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FDictText)));
 end;
 
 constructor THpn.Create(AContext: IParseContext; AParent: TElement;
@@ -501,6 +709,30 @@ begin
   Result := ParseAttributes();
 end;
 
+procedure THpn.BuildText(ACell: TCell);
+begin
+  // Nested-level kill-back is deferred; only the opening escape
+  // is emitted (Hpn::buildText).
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  if (FLevel <> 4) and (FLevel < 8) then
+  begin
+    ACell.AddByte(4);
+    if FLevel < 4 then
+      ACell.AddByte(Byte(FLevel))
+    else
+      ACell.AddByte(Byte(FLevel - 1));
+  end
+  else
+  begin
+    ACell.AddByte($0D);
+    if FLevel = 4 then
+      ACell.AddByte(1)
+    else
+      ACell.AddByte(Byte(FLevel - 6));
+  end;
+end;
+
 constructor TEHpn.Create(AContext: IParseContext; AParent: TElement;
   ALine: Int; ACol: Int; ALevel: Int);
 begin
@@ -518,9 +750,103 @@ begin
   Result := ParseAttributes();
 end;
 
+procedure TEHpn.BuildText(ACell: TCell);
+begin
+  // Restores the default style/color only; re-opening an enclosing
+  // level is deferred with the level stack.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  if (FLevel <> 4) and (FLevel < 8) then
+    ACell.AddByte(4)
+  else
+    ACell.AddByte($0D);
+  ACell.AddByte(0);
+end;
+
+function TLink.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'refid' then
+        FRefId := StrUpper(Value)
+      else if Key = 'res' then
+      begin
+        if ParseUInt(Value, Number) then
+          FRes := UInt16(Number)
+        else
+          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'db' then
+        FHasDatabase := True
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
 function TLink.Parse(ATok: TToken): TToken;
 begin
+  FRefId := '';
+  FRes := 0;
+  FHasDatabase := False;
   Result := ParseAttributes();
+end;
+
+procedure TLink.BuildText(ACell: TCell);
+var
+  TocIndex: Int;
+begin
+  if FHasDatabase then
+  begin
+    FContext.RecordError('External links (db=) not supported');
+    Exit;
+  end;
+  if (FRes <> 0) or (FRefId <> '') then
+  begin
+    if FRefId <> '' then
+      TocIndex := FContext.TocIndexById(FRefId)
+    else
+      TocIndex := FContext.TocIndexByRes(FRes);
+    if TocIndex < 0 then
+      FContext.RecordError('Link target not found')
+    else
+    begin
+      ACell.AddByte(CellEscape);
+      ACell.AddByte(4);
+      ACell.AddByte(5);
+      ACell.AddWord(UInt16(TocIndex));
+    end;
+  end
+  else
+    FContext.RecordError('Link without refid or res');
 end;
 
 function TEndLink.Parse(ATok: TToken): TToken;
@@ -528,14 +854,131 @@ begin
   Result := ParseAttributes();
 end;
 
+procedure TEndLink.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte(8);
+end;
+
+function ParseMarginAttribute(AContext: IParseContext; const AText: string;
+  ALine: Int; var AMargin: Byte): Boolean;
+var
+  Key: string;
+  Value: string;
+  Number: UInt32;
+begin
+  Result := False;
+  if SplitAttribute(AText, Key, Value) and (Key = 'margin') then
+  begin
+    if ParseUInt(Value, Number) then
+    begin
+      if Number < 1 then
+        Number := 1;
+      if Number > 255 then
+        Number := 255;
+      AMargin := Byte(Number);
+      Result := True;
+    end
+    else
+      AContext.RecordError('Bad margin value at line ' + IntToStr(ALine));
+  end;
+end;
+
+function TLm.ParseAttributes: TToken;
+var
+  Tok: TToken;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      if not ParseMarginAttribute(FContext, Tok.Text, Tok.Line, FMargin) then
+        FContext.RecordError('Attribute not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
 function TLm.Parse(ATok: TToken): TToken;
 begin
+  FMargin := 1;
   Result := ParseAttributes();
+end;
+
+procedure TLm.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(FMargin);
+end;
+
+function TRm.ParseAttributes: TToken;
+var
+  Tok: TToken;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      if not ParseMarginAttribute(FContext, Tok.Text, Tok.Line, FMargin) then
+        FContext.RecordError('Attribute not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
 end;
 
 function TRm.Parse(ATok: TToken): TToken;
 begin
+  FMargin := 1;
   Result := ParseAttributes();
+end;
+
+procedure TRm.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(3);
+  ACell.AddByte(FMargin);
 end;
 
 function TGenericTag.Parse(ATok: TToken): TToken;
@@ -555,6 +998,13 @@ begin
       Break;
   end;
   Result := Tok;
+end;
+
+procedure TP.BuildText(ACell: TCell);
+begin
+  // The :p itself is linearized before its children, so this
+  // END_PARAGRAPH byte leads the paragraph's cell text.
+  ACell.AddByte(CellEndParagraph);
 end;
 
 constructor THn.Create(AContext: IParseContext; AParent: TElement;
@@ -755,6 +1205,18 @@ begin
   Result := Tok;
 end;
 
+procedure THn.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  // A heading deeper than the cut-off is linearized into its
+  // parent page's cell instead of starting a new page.
+  if FContext.HeaderCutOff() < FLevel then
+    APage.AddElement(Self);
+  for I := 0 to FChildren.Count - 1 do
+    FChildren.Items[I].Linearize(APage, False);
+end;
+
 function TFn.Id: string;
 begin
   Result := FId;
@@ -847,11 +1309,31 @@ begin
   Result := Tok;
 end;
 
+procedure TFn.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  for I := 0 to FChildren.Count - 1 do
+    FChildren.Items[I].Linearize(APage, False);
+end;
+
+procedure TUl.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  for I := 0 to FChildren.Count - 1 do
+    FChildren.Items[I].Linearize(APage, False);
+  if FEndUlSeen then
+    APage.AddElement(TEndUl.Create(FContext, Self, FLine, FCol));
+end;
+
 function TUl.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
   Child: TElement;
 begin
+  FCompact := False;
+  FEndUlSeen := False;
   Tok := ParseAttributes();
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
@@ -869,8 +1351,9 @@ begin
         end;
       utEUL:
         begin
-          // :eul itself is not a child (the tests count :li
-          // children only); consume its attributes and return.
+          // Recorded as a flag (not a child, so :li counts stay
+          // exact); Linearize emits a TEndUl element at the end.
+          FEndUlSeen := True;
           Tok := SkipAttributes();
           Break;
         end;
@@ -911,10 +1394,149 @@ begin
   Result := Tok;
 end;
 
-constructor TPage.Create(AHead: TElement);
+procedure TUlLi.BuildText(ACell: TCell);
+begin
+  // The C++ UlLi inserts an Lm (indent 1) before its first
+  // paragraph; the margin escape stands in for that here.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(1);
+end;
+
+function TEndUl.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TEndUl.BuildText(ACell: TCell);
+begin
+  // EUl::buildText: restore the left margin to 1.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(1);
+end;
+
+constructor TPage.Create(AHead: TElement; AContext: IParseContext);
 begin
   inherited Create();
   FHead := AHead;
+  FContext := AContext;
+  FIndex := 0;
+  FTitle := '';
+  FTocFlags := 0;
+  FElements := TList<TElement>.Create();
+  FCells := TList<UInt16>.Create();
+  FCurrentCell := nil;
+end;
+
+function TPage.Index: Int;
+begin
+  Result := FIndex;
+end;
+
+procedure TPage.SetIndex(AIndex: Int);
+begin
+  FIndex := AIndex;
+end;
+
+function TPage.Title: string;
+begin
+  Result := FTitle;
+end;
+
+procedure TPage.SetTitle(const ATitle: string);
+begin
+  FTitle := ATitle;
+end;
+
+function TPage.TocFlags: Byte;
+begin
+  Result := FTocFlags;
+end;
+
+procedure TPage.SetTocFlags(AFlags: Byte);
+begin
+  FTocFlags := AFlags;
+end;
+
+function TPage.CellCount: Int;
+begin
+  Result := FCells.Count;
+end;
+
+function TPage.CellIndexAt(AIndex: Int): UInt16;
+begin
+  Result := FCells.Items[AIndex];
+end;
+
+function TPage.TocSize: Int;
+begin
+  Result := 3 + 2 * FCells.Count + Length(FTitle);
+end;
+
+function TPage.CurrentCell: TCell;
+begin
+  Result := FCurrentCell;
+end;
+
+procedure TPage.AddElement(AElement: TElement);
+begin
+  FElements.Add(AElement);
+end;
+
+function TPage.AddTextToLD(AIndex: UInt16): Boolean;
+begin
+  if FCurrentCell.DictFull() then
+    Result := True
+  else
+  begin
+    FCurrentCell.AddTextToLD(AIndex);
+    Result := False;
+  end;
+end;
+
+procedure TPage.Linearize;
+begin
+  FHead.Linearize(Self, True);
+end;
+
+procedure TPage.BuildLocalDictionary;
+var
+  I: Int;
+  NeedNewCell: Boolean;
+  ToggleSpacing: Boolean;
+begin
+  FCurrentCell := FContext.CreateCell();
+  FCells.Add(FCurrentCell.Index());
+  for I := 0 to FElements.Count - 1 do
+  begin
+    FElements.Items[I].BuildLocalDict(Self, NeedNewCell, ToggleSpacing);
+    if NeedNewCell then
+    begin
+      // Auto-spacing cannot cross a cell boundary (and is not
+      // modelled in 4b), so just roll over and retry.
+      FCurrentCell := FContext.CreateCell();
+      FCells.Add(FCurrentCell.Index());
+      FElements.Items[I].BuildLocalDict(Self, NeedNewCell, ToggleSpacing);
+    end;
+    FCurrentCell.AddElement(FElements.Items[I]);
+  end;
+end;
+
+function TPage.Write(AOut: TOutBuffer): UInt32;
+var
+  I: Int;
+begin
+  Result := UInt32(AOut.Position());
+  AOut.PutByte(Byte(TocSize()));
+  AOut.PutByte(FTocFlags);
+  AOut.PutByte(Byte(FCells.Count));
+  for I := 0 to FCells.Count - 1 do
+    AOut.PutWord(FCells.Items[I]);
+  if FTitle <> '' then
+    AOut.PutString(FTitle);
 end;
 
 end.

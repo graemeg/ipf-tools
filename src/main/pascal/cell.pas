@@ -27,10 +27,19 @@ const
   CellEscape = $FF;
 
 type
+  TCell = class;
+
+  // Elements encode themselves into a cell. Implemented by TElement
+  // (elements.pas); declared here so TCell needs no DOM dependency.
+  IBuildable = interface
+    procedure BuildText(ACell: TCell);
+  end;
+
   TCell = class
   private
     FData: string;
     FLocalDict: TList<UInt16>;
+    FElements: TList<IBuildable>;
     FMaxDictSize: Int;
     FIndex: Int;
   public
@@ -58,6 +67,11 @@ type
     function Index: Int;
     // Appends a SPACE byte when no text has been encoded yet.
     procedure EnsureNonEmpty;
+    // Collects an element to encode when Build runs (Cell::addElement).
+    procedure AddElement(AElement: IBuildable);
+    // Encodes every collected element, then applies the empty-cell
+    // fallback (Cell::build).
+    procedure Build;
     // Writes zero byte, dictOffset, dictCount, textCount, encoded text,
     // then local dictionary words. Returns the start position.
     function Write(AOut: TOutBuffer): UInt32;
@@ -70,6 +84,7 @@ begin
   inherited Create();
   FData := '';
   FLocalDict := TList<UInt16>.Create;
+  FElements := TList<IBuildable>.Create;
   FMaxDictSize := AMaxDictSize;
   FIndex := 0;
 end;
@@ -192,6 +207,20 @@ procedure TCell.EnsureNonEmpty;
 begin
   if Empty() then
     AddByte(CellSpace);
+end;
+
+procedure TCell.AddElement(AElement: IBuildable);
+begin
+  FElements.Add(AElement);
+end;
+
+procedure TCell.Build;
+var
+  I: Int;
+begin
+  for I := 0 to FElements.Count - 1 do
+    FElements.Items[I].BuildText(Self);
+  EnsureNonEmpty();
 end;
 
 function TCell.Write(AOut: TOutBuffer): UInt32;
