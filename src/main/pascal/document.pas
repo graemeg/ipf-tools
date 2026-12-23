@@ -116,6 +116,7 @@ type
     procedure DefineNameit(const ACommandText: string);
     function GlobalIndex(const AText: string): UInt16;
     function TocIndexByRes(ARes: UInt16): Int;
+    function BitmapOffset(const AName: string): UInt32;
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
@@ -490,6 +491,13 @@ end;
 function TDocument.GlobalIndex(const AText: string): UInt16;
 begin
   Result := FDict.FindIndex(AText);
+end;
+
+function TDocument.BitmapOffset(const AName: string): UInt32;
+begin
+  // Bitmap file conversion is deferred (milestone 20): names
+  // resolve to offset 0 until writeBitmaps is ported.
+  Result := 0;
 end;
 
 function TDocument.TocIndexByRes(ARes: UInt16): Int;

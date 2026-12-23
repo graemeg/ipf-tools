@@ -72,6 +72,9 @@ type
     procedure AddI2(AItem: TElement);
     procedure RegisterIndexId(const AKey: string; AItem: TElement);
     procedure AddSynonym(const AKey: string; AWords: TList<string>);
+    // Bitmap image offset for an :artwork name; 0 while bitmap
+    // file conversion is deferred (milestone 20).
+    function BitmapOffset(const AName: string): UInt32;
   end;
 
   TElement = class(TObject, IBuildable)
@@ -188,6 +191,7 @@ type
     FRefId: string;
     FRes: UInt16;
     FHasDatabase: Boolean;
+    FHypergraphic: Boolean;
     function ParseAttributes: TToken; override;
   public
     function Parse(ATok: TToken): TToken; override;
@@ -195,6 +199,7 @@ type
     // Used by :hdref, which builds its link directly.
     procedure SetRefId(const ARefId: string);
     procedure SetRes(ARes: UInt16);
+    procedure SetHypergraphic;
   end;
 
   TEndLink = class(TTag)
@@ -689,6 +694,46 @@ type
   // :hdref desugars to :link reftype=hd <target> + reference word
   // + :elink, exactly as the C++ builds the synthetic input.
   THdref = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+  end;
+
+  // :cgraphic / :ecgraphic: monospaced graphic block. Begin
+  // emits ESC 02 0B, end emits ESC 02 0C.
+  TCGraphic = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TECGraphic = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  // :artwork: a bitmap image (optionally a hypergraphic when
+  // followed by :artlink or given linkfile=). Bitmap file
+  // conversion is deferred; BitmapOffset returns 0.
+  TArtwork = class(TTag)
+  private
+    FName: string;
+    FFlags: Byte;
+    FHypergraphic: Boolean;
+    function ParseAttributes: TToken; override;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  // :artlink / :eartlink: a run of :link children bound to the
+  // preceding :artwork.
+  TArtlink = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+  end;
+
+  TEndArtlink = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
   end;
@@ -1452,6 +1497,15 @@ begin
       TocIndex := FContext.TocIndexByRes(FRes);
     if TocIndex < 0 then
       FContext.RecordError('Link target not found')
+    else if FHypergraphic then
+    begin
+      // Hypergraphic topic link: ESC, size, 0x04 (full bitmap),
+      // tocIndex.
+      ACell.AddByte(CellEscape);
+      ACell.AddByte(4);
+      ACell.AddByte($04);
+      ACell.AddWord(UInt16(TocIndex));
+    end
     else
     begin
       ACell.AddByte(CellEscape);
@@ -1857,6 +1911,36 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utArtwork:
+        begin
+          Child := TArtwork.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utArtLink:
+        begin
+          Child := TArtlink.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utEArtLink:
+        begin
+          Child := TEndArtlink.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utCGraphic:
+        begin
+          Child := TCGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utECGraphic:
+        begin
+          Child := TECGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utTable:
         begin
           Child := TTable.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -2094,6 +2178,36 @@ begin
         utFig:
           begin
             Child := TFig.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utArtwork:
+          begin
+            Child := TArtwork.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utArtLink:
+          begin
+            Child := TArtlink.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utEArtLink:
+          begin
+            Child := TEndArtlink.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utCGraphic:
+          begin
+            Child := TCGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utECGraphic:
+          begin
+            Child := TECGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3840,6 +3954,36 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utArtwork:
+        begin
+          Child := TArtwork.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utArtLink:
+        begin
+          Child := TArtlink.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utEArtLink:
+        begin
+          Child := TEndArtlink.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utCGraphic:
+        begin
+          Child := TCGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utECGraphic:
+        begin
+          Child := TECGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utTable:
         begin
           Child := TTable.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -4607,6 +4751,11 @@ begin
   FRefId := ARefId;
 end;
 
+procedure TLink.SetHypergraphic;
+begin
+  FHypergraphic := True;
+end;
+
 procedure TLink.SetRes(ARes: UInt16);
 begin
   FRes := ARes;
@@ -4671,6 +4820,205 @@ begin
   AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
     FContext.ReferenceText()));
   AppendChild(TEndLink.Create(FContext, Self, FLine, FCol));
+end;
+
+
+function TCGraphic.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  // Consume a newline just after the tag end.
+  if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
+     (OrdAt(Tok.Text, 0) = 10) then
+    Tok := FContext.NextToken();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if ParseInline(Tok) then
+    begin
+      if (Tok.Kind = ttTag) and (Tok.TagId = utECGraphic) then
+        Break;
+    end
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TCGraphic.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte($0B);
+end;
+
+function TECGraphic.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TECGraphic.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte($0C);
+end;
+
+function TArtwork.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+begin
+  FName := '';
+  FFlags := 0;
+  FHypergraphic := False;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'name' then
+        FName := Value
+      else if Key = 'align' then
+      begin
+        FFlags := FFlags and $F8;
+        if Value = 'left' then
+          FFlags := FFlags or 1
+        else if Value = 'right' then
+          FFlags := FFlags or 2
+        else if Value = 'center' then
+          FFlags := FFlags or 4
+        else
+          FContext.RecordError('Bad align value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'linkfile' then
+        // Pushing the link file on the input stack is deferred;
+        // the artwork is still a hypergraphic.
+        FHypergraphic := True
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'fit' then
+        FFlags := FFlags or 8
+      else if Tok.Text = 'runin' then
+        FFlags := FFlags or $10
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+function TArtwork.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if Tok.Kind = ttWhitespace then
+      Tok := FContext.NextToken()
+    else if Tok.Kind = ttCommand then
+    begin
+      if Tok.CmdId = cmdComment then
+        Tok := FContext.NextToken()
+      else
+        Break;
+    end
+    else if Tok.Kind = ttTag then
+    begin
+      if Tok.TagId = utArtLink then
+        FHypergraphic := True;
+      Break;
+    end
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TArtwork.BuildText(ACell: TCell);
+var
+  Start: Int;
+begin
+  // ESC, patched size, 0x0E (bitmap image) or 0x0F 0x00
+  // (define hypergraphic), flags, dword bitmap offset.
+  Start := Length(ACell.EncodedText);
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(0);
+  if FHypergraphic then
+  begin
+    ACell.AddByte($0F);
+    ACell.AddByte(0);
+  end
+  else
+    ACell.AddByte($0E);
+  ACell.AddByte(FFlags);
+  ACell.AddDWord(FContext.BitmapOffset(FName));
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+end;
+
+function TArtlink.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+begin
+  Tok := ParseAttributes();
+  while Tok.Kind <> ttEnd do
+  begin
+    if Tok.Kind = ttTag then
+    begin
+      if Tok.TagId = utLink then
+      begin
+        Child := TLink.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        TLink(Child).SetHypergraphic();
+        Tok := Child.Parse(Tok);
+      end
+      else if (Tok.TagId = utEArtLink) or (Tok.TagId = utEUserDoc) then
+        Break
+      else
+      begin
+        FContext.RecordError('Tag ' + Tok.Text +
+          ' not allowed in :artlink at line ' + IntToStr(Tok.Line));
+        Tok := SkipAttributes();
+      end;
+    end
+    else if Tok.Kind = ttWhitespace then
+      Tok := FContext.NextToken()
+    else
+    begin
+      FContext.RecordError('Unexpected content in :artlink at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := Tok;
+end;
+
+function TEndArtlink.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
 end;
 
 function TFig.Parse(ATok: TToken): TToken;
