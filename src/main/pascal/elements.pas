@@ -804,6 +804,14 @@ type
   end;
 
   // The .br command inside tables: a plain line break.
+  // The .ce command: a centered line of words/entities/
+  // punctuation terminated by a line break.
+  TCeCmd = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   TBrCmd = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
@@ -1038,12 +1046,31 @@ begin
     ttCommand:
       begin
         if ATok.CmdId = cmdNameit then
-          FContext.DefineNameit(ATok.Text)
+        begin
+          FContext.DefineNameit(ATok.Text);
+          ATok := FContext.NextToken();
+        end
+        else if ATok.CmdId = cmdBreak then
+        begin
+          Child := TBrCmd.Create(FContext, Self, ATok.Line, ATok.Col);
+          AppendChild(Child);
+          ATok := Child.Parse(ATok);
+        end
+        else if ATok.CmdId = cmdCenter then
+        begin
+          Child := TCeCmd.Create(FContext, Self, ATok.Line, ATok.Col);
+          AppendChild(Child);
+          ATok := Child.Parse(ATok);
+        end
         else if ATok.CmdId = cmdBad then
+        begin
           FContext.RecordError('Unknown command at line ' +
             IntToStr(ATok.Line));
-        // .* comments and .br/.ce/.im have no 4a DOM effect.
-        ATok := FContext.NextToken();
+          ATok := FContext.NextToken();
+        end
+        else
+          // .* comments and .im have no DOM effect here.
+          ATok := FContext.NextToken();
       end;
     ttTag:
       begin
@@ -5473,6 +5500,62 @@ end;
 function TTableRow.ColumnAt(AIndex: Int): TTableCol;
 begin
   Result := FColumns.Items[AIndex];
+end;
+
+
+function TCeCmd.Parse(ATok: TToken): TToken;
+var
+  I: Int;
+  Start: Int;
+  Stop: Int;
+  B: Int;
+begin
+  // ATok.Text holds the rest of the .ce line (trailing newline
+  // included). Split it into word, entity and punctuation runs.
+  I := 0;
+  while I < Length(ATok.Text) do
+  begin
+    B := OrdAt(ATok.Text, I);
+    if (B = Ord(' ')) or (B = Ord(#9)) or (B = Ord(#10)) then
+    begin
+      Inc(I);
+    end
+    else if B = Ord('&') then
+    begin
+      Start := I;
+      Inc(I);
+      Stop := I;
+      while (Stop < Length(ATok.Text)) and (OrdAt(ATok.Text, Stop) <> Ord('.')) do
+        Inc(Stop);
+      if Stop < Length(ATok.Text) then
+        Inc(Stop); // include the terminating '.'
+      AppendChild(TEntity.Create(FContext, Self, ATok.Line, ATok.Col,
+        Copy(ATok.Text, Start, Stop - Start)));
+      I := Stop;
+    end
+    else if IsWordByte(B) then
+    begin
+      Start := I;
+      while (I < Length(ATok.Text)) and IsWordByte(OrdAt(ATok.Text, I)) do
+        Inc(I);
+      AppendChild(TTextWord.Create(FContext, Self, ATok.Line, ATok.Col,
+        Copy(ATok.Text, Start, I - Start)));
+    end
+    else
+    begin
+      AppendChild(TPunctuation.Create(FContext, Self, ATok.Line, ATok.Col,
+        Copy(ATok.Text, I, 1)));
+      Inc(I);
+    end;
+  end;
+  AppendChild(TBrCmd.Create(FContext, Self, ATok.Line, ATok.Col));
+  Result := FContext.NextToken();
+end;
+
+procedure TCeCmd.BuildText(ACell: TCell);
+begin
+  // CeCmd::buildText: Cell::CENTER.
+  ACell.AddByte(CellCenter);
 end;
 
 function TBrCmd.Parse(ATok: TToken): TToken;
