@@ -391,6 +391,42 @@ type
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
+  // :dthd / :ddhd header pair at the start of a :dl. DtHd emits
+  // Lm(indent) + END_PARAGRAPH and records its text length;
+  // DdHd emits Lm(indent + max(length, tsize)).
+  TDtHd = class(TTag)
+  private
+    FIndent: Int;
+    FTextLength: Int;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AIndent: Int);
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+    function TextLength: Int;
+  end;
+
+  TDdHd = class(TTag)
+  private
+    FIndent: Int;
+    FTabSize: Int;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AIndent: Int; ATabSize: Int);
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  // Inline :ddf res=: ESC 04 20 <word res>.
+  TDdf = class(TTag)
+  private
+    FRes: UInt16;
+    function ParseAttributes: TToken; override;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   TDt = class(TTag)
   private
     FIndent: Int;
@@ -1067,6 +1103,12 @@ begin
         else if ATok.TagId = utRM then
         begin
           Child := TRm.Create(FContext, Self, ATok.Line, ATok.Col);
+          AppendChild(Child);
+          ATok := Child.Parse(ATok);
+        end
+        else if ATok.TagId = utDDF then
+        begin
+          Child := TDdf.Create(FContext, Self, ATok.Line, ATok.Col);
           AppendChild(Child);
           ATok := Child.Parse(ATok);
         end
@@ -2806,10 +2848,14 @@ var
   Tok: TToken;
   Child: TElement;
   First: Boolean;
+  NeedDdHd: Boolean;
+  DthdLength: Int;
 begin
   FEndDlSeen := False;
   Tok := ParseAttributes();
   First := True;
+  NeedDdHd := False;
+  DthdLength := 0;
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
   begin
@@ -2818,8 +2864,51 @@ begin
     if Tok.Kind <> ttTag then
       Break;
     case Tok.TagId of
+      utDTHD:
+        begin
+          if First then
+          begin
+            First := False;
+            NeedDdHd := True;
+            Child := TDtHd.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+            DthdLength := TDtHd(Child).TextLength();
+          end
+          else
+          begin
+            FContext.RecordError(':dthd not first in :dl at line ' +
+              IntToStr(Tok.Line));
+            Tok := SkipAttributes();
+          end;
+        end;
+      utDDHD:
+        begin
+          if NeedDdHd then
+          begin
+            NeedDdHd := False;
+            if DthdLength < FTabSize then
+              DthdLength := FTabSize;
+            Child := TDdHd.Create(FContext, Self, Tok.Line, Tok.Col, 1,
+              DthdLength);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end
+          else
+          begin
+            FContext.RecordError(':ddhd without preceding :dthd at line ' +
+              IntToStr(Tok.Line));
+            Tok := SkipAttributes();
+          end;
+        end;
       utDT:
         begin
+          if NeedDdHd then
+          begin
+            FContext.RecordError(':dt without preceding :ddhd at line ' +
+              IntToStr(Tok.Line));
+            NeedDdHd := False;
+          end;
           Child := TDt.Create(FContext, Self, Tok.Line, Tok.Col, 1,
             FTabSize, FBreakage, FCompact and not First);
           AppendChild(Child);
@@ -2870,6 +2959,152 @@ begin
     end;
   end;
   Result := Tok;
+end;
+
+
+constructor TDtHd.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AIndent: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FIndent := AIndent;
+  FTextLength := 0;
+end;
+
+function TDtHd.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if Tok.Kind = ttWord then
+      Inc(FTextLength, Length(Tok.Text))
+    else if Tok.Kind = ttPunctuation then
+      Inc(FTextLength)
+    else if Tok.Kind = ttWhitespace then
+      Inc(FTextLength)
+    else if Tok.Kind = ttEntity then
+      Inc(FTextLength);
+    if ParseInline(Tok) then
+      Continue
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TDtHd.BuildText(ACell: TCell);
+begin
+  // Lm(indent) then P.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(Byte(FIndent));
+  ACell.AddByte(CellEndParagraph);
+end;
+
+function TDtHd.TextLength: Int;
+begin
+  Result := FTextLength;
+end;
+
+constructor TDdHd.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AIndent: Int; ATabSize: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FIndent := AIndent;
+  FTabSize := ATabSize;
+end;
+
+function TDdHd.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if ParseInline(Tok) then
+      Continue
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TDdHd.BuildText(ACell: TCell);
+begin
+  // Lm(indent + tabSize).
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(Byte(FIndent + FTabSize));
+end;
+
+function TDdf.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+begin
+  FRes := 0;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'res' then
+      begin
+        if ParseUInt(Value, Number) then
+        begin
+          if (Number < 1) or (Number > 64000) then
+            FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line))
+          else
+            FRes := UInt16(Number);
+        end
+        else
+          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+function TDdf.Parse(ATok: TToken): TToken;
+begin
+  Result := ParseAttributes();
+end;
+
+procedure TDdf.BuildText(ACell: TCell);
+begin
+  // Ddf::buildText: ESC 04 20 <word res>.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(4);
+  ACell.AddByte($20);
+  ACell.AddWord(FRes);
 end;
 
 constructor TDt.Create(AContext: IParseContext; AParent: TElement;
