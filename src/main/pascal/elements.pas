@@ -23,7 +23,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls,
-  util, outbuffer;
+  util, outbuffer, index;
 
 type
   TPage = class;
@@ -62,6 +62,14 @@ type
     // recording an error and returning 0 when the 14-font limit is hit.
     function AddFont(const AFaceName: string; AHeight, AWidth,
       ACodePage: UInt16): Byte;
+    // Index registration (milestone 11): items are collected by the
+    // document, resolved against the TOC in Build and written in
+    // Write. AItem is TI1 / TICmd / TI2 respectively.
+    procedure AddIndex(AItem: TElement);
+    procedure AddICmd(AItem: TElement);
+    procedure AddI2(AItem: TElement);
+    procedure RegisterIndexId(const AKey: string; AItem: TElement);
+    procedure AddSynonym(const AKey: string; AWords: TList<string>);
   end;
 
   TElement = class(TObject, IBuildable)
@@ -239,6 +247,9 @@ type
     function Name: string;
     function IsGlobal: Boolean;
     function TitleText: string;
+    // id, falling back to name: the key index tags use when the
+    // heading has no res.
+    function ParentKey: string;
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -533,6 +544,77 @@ type
   public
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
+  end;
+
+  // Index tags: parsed as children of the enclosing heading but
+  // never linearized into cells. TOC resolution and writing happen
+  // in TDocument.Build / Write (mirroring I1::buildIndex / I1::write).
+  TI1 = class(TTag)
+  private
+    FItem: TIndexItem;
+    FSecondaries: TList<TIndexItem>;
+    FSynRoots: TList<string>;
+    FParentRes: UInt16;
+    FParentId: string;
+  public
+    Text: string;
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
+    procedure SetParent(ARes: UInt16; const AId: string);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
+    procedure BuildIndex;
+    procedure AddSecondary(AItem: TIndexItem);
+    procedure ClearSecondaries;
+    function SecondaryCount: Int;
+    function Item: TIndexItem;
+    function SynRoots: TList<string>;
+    function SecondaryItems: TList<TIndexItem>;
+  end;
+
+  TI2 = class(TTag)
+  private
+    FItem: TIndexItem;
+    FRefId: string;
+    FParentRes: UInt16;
+    FParentId: string;
+  public
+    Text: string;
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
+    procedure SetParent(ARes: UInt16; const AId: string);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
+    procedure ResolveToc;
+    function RefId: string;
+    function Item: TIndexItem;
+  end;
+
+  TICmd = class(TTag)
+  private
+    FItem: TIndexItem;
+    FParentRes: UInt16;
+    FParentId: string;
+  public
+    Text: string;
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
+    procedure SetParent(ARes: UInt16; const AId: string);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
+    procedure BuildIndex;
+    function Item: TIndexItem;
+  end;
+
+  TISyn = class(TTag)
+  private
+    FRoot: string;
+    FWords: TList<string>;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
   // A compiled page: the head element (THn or TFn), its flat element
@@ -1332,6 +1414,14 @@ begin
   Result := FTitle;
 end;
 
+function THn.ParentKey: string;
+begin
+  if FId <> '' then
+    Result := FId
+  else
+    Result := FName;
+end;
+
 function THn.ParseAttributes: TToken;
 var
   Tok: TToken;
@@ -1508,6 +1598,33 @@ begin
       utLines:
         begin
           Child := TLines.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utI1:
+        begin
+          Child := TI1.Create(FContext, Self, Tok.Line, Tok.Col);
+          TI1(Child).SetParent(FRes, ParentKey());
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utI2:
+        begin
+          Child := TI2.Create(FContext, Self, Tok.Line, Tok.Col);
+          TI2(Child).SetParent(FRes, ParentKey());
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utICmd:
+        begin
+          Child := TICmd.Create(FContext, Self, Tok.Line, Tok.Col);
+          TICmd(Child).SetParent(FRes, ParentKey());
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utISyn:
+        begin
+          Child := TISyn.Create(FContext, Self, Tok.Line, Tok.Col);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3393,6 +3510,403 @@ begin
     ACell.AddByte($14);
     ACell.AddByte(FBackground);
   end;
+end;
+
+
+// Reads the single-line text of an index tag (:i1/:i2/:icmd),
+// mirroring the parse loops in i1.cpp/i2.cpp/icmd.cpp: words and
+// punctuation are kept, entities expanded, and a newline in the
+// whitespace ends the line (the token after it is returned).
+function ReadIndexLine(AContext: IParseContext; ATok: TToken;
+  var AText: string): TToken;
+var
+  Expansion: string;
+  Ch: string;
+begin
+  AText := '';
+  while (ATok.Kind <> ttEnd) and
+        not ((ATok.Kind = ttTag) and (ATok.TagId = utEUserDoc)) do
+  begin
+    if ATok.Kind = ttWord then
+      AText := AText + ATok.Text
+    else if ATok.Kind = ttPunctuation then
+      AText := AText + ATok.Text
+    else if ATok.Kind = ttEntity then
+    begin
+      if AContext.NameitLookup(ATok.Text, Expansion) then
+        AText := AText + Expansion
+      else if AContext.EntityChar(ATok.Text, Ch) then
+        AText := AText + Ch
+      else
+        AContext.RecordError('Undefined entity ' + ATok.Text +
+          ' at line ' + IntToStr(ATok.Line));
+    end
+    else if ATok.Kind = ttWhitespace then
+    begin
+      if Pos(#10, ATok.Text) >= 0 then
+      begin
+        ATok := AContext.NextToken();
+        Break;
+      end;
+      // Whitespace before the first word (after the tag dot) is
+      // not part of the text.
+      if AText <> '' then
+        AText := AText + ATok.Text;
+    end
+    else
+      Break;
+    ATok := AContext.NextToken();
+  end;
+  Result := ATok;
+end;
+
+procedure ResolveIndexToc(AContext: IParseContext; ARes: UInt16;
+  const AId: string; AItem: TIndexItem);
+var
+  Toc: Int;
+begin
+  if ARes <> 0 then
+    Toc := AContext.TocIndexByRes(ARes)
+  else if AId <> '' then
+    Toc := AContext.TocIndexById(AId)
+  else
+    Exit;
+  if Toc < 0 then
+    AContext.RecordError('Index target not found')
+  else
+    AItem.SetToc(UInt16(Toc));
+end;
+
+constructor TI1.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FItem := TIndexItem.Create(ikPrimary);
+  FSecondaries := TList<TIndexItem>.Create();
+  FSynRoots := TList<string>.Create();
+  FParentRes := 0;
+  FParentId := '';
+  Text := '';
+  AContext.AddIndex(Self);
+end;
+
+procedure TI1.SetParent(ARes: UInt16; const AId: string);
+begin
+  FParentRes := ARes;
+  FParentId := AId;
+end;
+
+function TI1.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Part: string;
+  Start: Int;
+  Sep: Int;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'id' then
+        FContext.RegisterIndexId(Value, Self)
+      else if Key = 'roots' then
+      begin
+        // Space-separated list of :isyn roots.
+        Start := 0;
+        while Start < Length(Value) do
+        begin
+          Sep := Pos(' ', Copy(Value, Start, Length(Value) - Start));
+          if Sep < 0 then
+          begin
+            FSynRoots.Add(Copy(Value, Start, Length(Value) - Start));
+            Start := Length(Value);
+          end
+          else
+          begin
+            Part := Copy(Value, Start, Sep);
+            if Part <> '' then
+              FSynRoots.Add(Part);
+            Start := Start + Sep + 1;
+          end;
+        end;
+      end
+      else if Key = 'sortkey' then
+        FItem.SetSortKey(Value)
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'global' then
+        FItem.SetGlobal()
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Tok := ReadIndexLine(FContext, FContext.NextToken(), Text);
+  if Text = '' then
+    FContext.RecordError('Empty :i1 text at line ' + IntToStr(FLine));
+  FItem.SetText(Text);
+  Result := Tok;
+end;
+
+procedure TI1.Linearize(APage: TPage; ARoot: Boolean);
+begin
+  // Index entries are not cell content.
+end;
+
+procedure TI1.BuildIndex;
+begin
+  ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+end;
+
+procedure TI1.AddSecondary(AItem: TIndexItem);
+begin
+  FSecondaries.Add(AItem);
+end;
+
+procedure TI1.ClearSecondaries;
+begin
+  FSecondaries.Clear();
+end;
+
+function TI1.SecondaryCount: Int;
+begin
+  Result := FSecondaries.Count;
+end;
+
+function TI1.Item: TIndexItem;
+begin
+  Result := FItem;
+end;
+
+function TI1.SynRoots: TList<string>;
+begin
+  Result := FSynRoots;
+end;
+
+function TI1.SecondaryItems: TList<TIndexItem>;
+begin
+  Result := FSecondaries;
+end;
+
+constructor TI2.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FItem := TIndexItem.Create(ikSecondary);
+  FRefId := '';
+  FParentRes := 0;
+  FParentId := '';
+  Text := '';
+  AContext.AddI2(Self);
+end;
+
+procedure TI2.SetParent(ARes: UInt16; const AId: string);
+begin
+  FParentRes := ARes;
+  FParentId := AId;
+end;
+
+function TI2.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'refid' then
+        FRefId := Value
+      else if Key = 'sortkey' then
+        FItem.SetSortKey(Value)
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'global' then
+        FItem.SetGlobal()
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Tok := ReadIndexLine(FContext, FContext.NextToken(), Text);
+  if Text = '' then
+    FContext.RecordError('Empty :i2 text at line ' + IntToStr(FLine));
+  FItem.SetText(Text);
+  Result := Tok;
+end;
+
+procedure TI2.Linearize(APage: TPage; ARoot: Boolean);
+begin
+  // Index entries are not cell content.
+end;
+
+procedure TI2.ResolveToc;
+begin
+  ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+end;
+
+function TI2.RefId: string;
+begin
+  Result := FRefId;
+end;
+
+function TI2.Item: TIndexItem;
+begin
+  Result := FItem;
+end;
+
+constructor TICmd.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FItem := TIndexItem.Create(ikCmd);
+  FParentRes := 0;
+  FParentId := '';
+  Text := '';
+  AContext.AddICmd(Self);
+end;
+
+procedure TICmd.SetParent(ARes: UInt16; const AId: string);
+begin
+  FParentRes := ARes;
+  FParentId := AId;
+end;
+
+function TICmd.Parse(ATok: TToken): TToken;
+begin
+  Result := ReadIndexLine(FContext, SkipAttributes(), Text);
+  if Text = '' then
+    FContext.RecordError('Empty :icmd text at line ' + IntToStr(FLine));
+  FItem.SetText(Text);
+end;
+
+procedure TICmd.Linearize(APage: TPage; ARoot: Boolean);
+begin
+  // Index entries are not cell content.
+end;
+
+procedure TICmd.BuildIndex;
+begin
+  ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+end;
+
+function TICmd.Item: TIndexItem;
+begin
+  Result := FItem;
+end;
+
+constructor TISyn.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FRoot := '';
+  FWords := TList<string>.Create();
+end;
+
+function TISyn.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'root' then
+        FRoot := Value
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Tok := FContext.NextToken();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if Tok.Kind = ttWord then
+    begin
+      FWords.Add(Tok.Text);
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttWhitespace then
+    begin
+      if Pos(#10, Tok.Text) >= 0 then
+      begin
+        Tok := FContext.NextToken();
+        Break;
+      end;
+      Tok := FContext.NextToken();
+    end
+    else
+      Break;
+  end;
+  if FRoot <> '' then
+    FContext.AddSynonym(FRoot, FWords);
+  Result := Tok;
+end;
+
+procedure TISyn.Linearize(APage: TPage; ARoot: Boolean);
+begin
+  // Synonym definitions are not cell content.
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);

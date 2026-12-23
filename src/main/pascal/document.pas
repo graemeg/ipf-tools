@@ -20,7 +20,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
-  elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts;
+  elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -40,6 +40,11 @@ type
     FNameMap: TDictionary<string, Int>;
     FBuilt: Boolean;
     FFonts: TFontCollection;
+    FIndexList: TList<TI1>;
+    FIcmdList: TList<TICmd>;
+    FI2List: TList<TI2>;
+    FIndexById: TDictionary<string, TI1>;
+    FSynonyms: TDictionary<string, TSynonym>;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -59,6 +64,12 @@ type
       ATocOffsets: TList<UInt32>): UInt32;
     function WriteCellOffsets(AOut: TOutBuffer;
       ACellOffsets: TList<UInt32>): UInt32;
+    procedure WriteSynonyms(AOut: TOutBuffer);
+    function WriteIndex(AOut: TOutBuffer): UInt32;
+    function WriteICmd(AOut: TOutBuffer): UInt32;
+    // Attaches one :i2 to its :i1 (by refid, or the most recent
+    // :i1 when no refid is given).
+    procedure AttachI2(AItem: TI2);
   public
     constructor Create;
     // Parse IPF source from a string, building the page DOM.
@@ -80,6 +91,9 @@ type
     function Header: TIpfHeader;
     function ExtHeader: TIpfExtHeader;
     function FontCount: Int;
+    // Number of index entries (primaries + secondaries) / :icmds.
+    function IndexCount: Int;
+    function IcmdCount: Int;
     function CellCount: Int;
     function CellAt(AIndex: Int): TCell;
     // IParseContext implementation.
@@ -97,6 +111,11 @@ type
     function OLChars: string;
     function AddFont(const AFaceName: string; AHeight, AWidth,
       ACodePage: UInt16): Byte;
+    procedure AddIndex(AItem: TElement);
+    procedure AddICmd(AItem: TElement);
+    procedure AddI2(AItem: TElement);
+    procedure RegisterIndexId(const AKey: string; AItem: TElement);
+    procedure AddSynonym(const AKey: string; AWords: TList<string>);
     function NoteText: string;
     function WarningText: string;
     function CautionText: string;
@@ -121,6 +140,11 @@ begin
   FNameMap := TDictionary<string, Int>.Create();
   FBuilt := False;
   FFonts := TFontCollection.Create();
+  FIndexList := TList<TI1>.Create();
+  FIcmdList := TList<TICmd>.Create();
+  FI2List := TList<TI2>.Create();
+  FIndexById := TDictionary<string, TI1>.Create();
+  FSynonyms := TDictionary<string, TSynonym>.Create();
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -195,6 +219,11 @@ begin
   FResMap.Clear();
   FNameMap.Clear();
   FBuilt := False;
+  FIndexList.Clear();
+  FIcmdList.Clear();
+  FI2List.Clear();
+  FIndexById.Clear();
+  FSynonyms.Clear();
 
   // Before :userdoc only comments, .nameit commands and
   // whitespace are allowed.
@@ -471,6 +500,77 @@ begin
   Result := FFonts.Count();
 end;
 
+function TDocument.IndexCount: Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to FIndexList.Count - 1 do
+    Result := Result + 1 + FIndexList.Items[I].SecondaryCount();
+end;
+
+function TDocument.IcmdCount: Int;
+begin
+  Result := FIcmdList.Count;
+end;
+
+procedure TDocument.AddIndex(AItem: TElement);
+begin
+  FIndexList.Add(TI1(AItem));
+end;
+
+procedure TDocument.AddICmd(AItem: TElement);
+begin
+  FIcmdList.Add(TICmd(AItem));
+end;
+
+procedure TDocument.AddI2(AItem: TElement);
+begin
+  FI2List.Add(TI2(AItem));
+end;
+
+procedure TDocument.RegisterIndexId(const AKey: string; AItem: TElement);
+begin
+  if FIndexById.ContainsKey(AKey) then
+    RecordError('Duplicate index id ' + AKey)
+  else
+    FIndexById.Items[AKey] := TI1(AItem);
+end;
+
+procedure TDocument.AddSynonym(const AKey: string; AWords: TList<string>);
+var
+  I: Int;
+  Syn: TSynonym;
+begin
+  if FSynonyms.ContainsKey(AKey) then
+  begin
+    RecordError('Duplicate synonym root ' + AKey);
+    Exit;
+  end;
+  Syn := TSynonym.Create();
+  for I := 0 to AWords.Count - 1 do
+    Syn.Add(AWords.Items[I]);
+  FSynonyms.Items[AKey] := Syn;
+end;
+
+procedure TDocument.AttachI2(AItem: TI2);
+var
+  Target: TI1;
+begin
+  AItem.ResolveToc();
+  if AItem.RefId() <> '' then
+  begin
+    if FIndexById.TryGetValue(AItem.RefId(), Target) then
+      Target.AddSecondary(AItem.Item())
+    else
+      RecordError('Unknown :i2 refid ' + AItem.RefId());
+  end
+  else if FIndexList.Count > 0 then
+    FIndexList.Items[FIndexList.Count - 1].AddSecondary(AItem.Item())
+  else
+    RecordError(':i2 without preceding :i1');
+end;
+
 function TDocument.AddFont(const AFaceName: string; AHeight, AWidth,
   ACodePage: UInt16): Byte;
 begin
@@ -552,6 +652,14 @@ begin
     FPages.Items[I].SetIndex(I);
     BuildPageTOC(FPages.Items[I], I);
   end;
+  for I := 0 to FIndexList.Count - 1 do
+    FIndexList.Items[I].BuildIndex();
+  for I := 0 to FIndexList.Count - 1 do
+    FIndexList.Items[I].ClearSecondaries();
+  for I := 0 to FIcmdList.Count - 1 do
+    FIcmdList.Items[I].BuildIndex();
+  for I := 0 to FI2List.Count - 1 do
+    AttachI2(FI2List.Items[I]);
   FDict.Convert(FPages.Count);
   for I := 0 to FPages.Count - 1 do
     FPages.Items[I].Linearize();
@@ -667,6 +775,129 @@ begin
     AOut.PutDWord(ACellOffsets.Items[I]);
 end;
 
+
+procedure TDocument.WriteSynonyms(AOut: TOutBuffer);
+var
+  Keys: TList<string>;
+  I: Int;
+  J: Int;
+  Temp: string;
+begin
+  Keys := TList<string>.Create();
+  for I := 0 to FSynonyms.Count - 1 do
+    Keys.Add(FSynonyms.Keys().Items[I]);
+  for I := 1 to Keys.Count - 1 do
+  begin
+    Temp := Keys.Items[I];
+    J := I - 1;
+    while (J >= 0) and (CompareIndexKeys(Keys.Items[J], Temp) > 0) do
+    begin
+      Keys.Items[J + 1] := Keys.Items[J];
+      Dec(J);
+    end;
+    Keys.Items[J + 1] := Temp;
+  end;
+  for I := 0 to Keys.Count - 1 do
+    FSynonyms.Items[Keys.Items[I]].Write(AOut);
+end;
+
+function TDocument.WriteIndex(AOut: TOutBuffer): UInt32;
+var
+  I: Int;
+  J: Int;
+  Temp: TI1;
+  K: Int;
+  Roots: TList<string>;
+  Syn: TSynonym;
+  Secondaries: TList<TIndexItem>;
+  TempItem: TIndexItem;
+begin
+  Result := 0;
+  if FIndexList.Count = 0 then
+    Exit;
+  // Sort primaries by effective key (IndexItem::operator<).
+  for I := 1 to FIndexList.Count - 1 do
+  begin
+    Temp := FIndexList.Items[I];
+    J := I - 1;
+    while (J >= 0) and (CompareIndexKeys(FIndexList.Items[J].Item().EffectiveKey(),
+          Temp.Item().EffectiveKey()) > 0) do
+    begin
+      FIndexList.Items[J + 1] := FIndexList.Items[J];
+      Dec(J);
+    end;
+    FIndexList.Items[J + 1] := Temp;
+  end;
+  Result := UInt32(AOut.Position());
+  FHeader.IndexCount := 0;
+  FHeader.IndexSize := 0;
+  FExtHeader.GIndexCount := 0;
+  for I := 0 to FIndexList.Count - 1 do
+  begin
+    Roots := FIndexList.Items[I].SynRoots();
+    FIndexList.Items[I].Item().ClearSynonyms();
+    for K := 0 to Roots.Count - 1 do
+    begin
+      if FSynonyms.TryGetValue(Roots.Items[K], Syn) then
+        FIndexList.Items[I].Item().AddSynonym(Syn.Location())
+      else
+        RecordError('Unknown synonym root ' + Roots.Items[K]);
+    end;
+    FHeader.IndexSize := FHeader.IndexSize +
+      FIndexList.Items[I].Item().Write(AOut);
+    if FIndexList.Items[I].Item().IsGlobal() then
+      Inc(FExtHeader.GIndexCount);
+    Secondaries := FIndexList.Items[I].SecondaryItems();
+    for J := 1 to Secondaries.Count - 1 do
+    begin
+      TempItem := Secondaries.Items[J];
+      K := J - 1;
+      while (K >= 0) and (CompareIndexKeys(Secondaries.Items[K].EffectiveKey(),
+            TempItem.EffectiveKey()) > 0) do
+      begin
+        Secondaries.Items[K + 1] := Secondaries.Items[K];
+        Dec(K);
+      end;
+      Secondaries.Items[K + 1] := TempItem;
+    end;
+    for J := 0 to Secondaries.Count - 1 do
+      FHeader.IndexSize := FHeader.IndexSize +
+        Secondaries.Items[J].Write(AOut);
+    FHeader.IndexCount := FHeader.IndexCount +
+      UInt16(1 + Secondaries.Count);
+  end;
+end;
+
+function TDocument.WriteICmd(AOut: TOutBuffer): UInt32;
+var
+  I: Int;
+  J: Int;
+  Temp: TICmd;
+begin
+  Result := 0;
+  if FIcmdList.Count = 0 then
+    Exit;
+  for I := 1 to FIcmdList.Count - 1 do
+  begin
+    Temp := FIcmdList.Items[I];
+    J := I - 1;
+    while (J >= 0) and (CompareIndexKeys(FIcmdList.Items[J].Item().EffectiveKey(),
+          Temp.Item().EffectiveKey()) > 0) do
+    begin
+      FIcmdList.Items[J + 1] := FIcmdList.Items[J];
+      Dec(J);
+    end;
+    FIcmdList.Items[J + 1] := Temp;
+  end;
+  Result := UInt32(AOut.Position());
+  FHeader.IcmdCount := 0;
+  FHeader.IcmdSize := 0;
+  for I := 0 to FIcmdList.Count - 1 do
+    FHeader.IcmdSize := FHeader.IcmdSize +
+      FIcmdList.Items[I].Item().Write(AOut);
+  FHeader.IcmdCount := UInt16(FIcmdList.Count);
+end;
+
 procedure TDocument.Write(AOut: TOutBuffer);
 var
   TocOffsets: TList<UInt32>;
@@ -691,12 +922,9 @@ begin
   FHeader.TocCount := UInt16(FPages.Count);
   FHeader.TocOffset := WriteTOCs(AOut, TocOffsets);
   FHeader.TocOffsetOffset := WriteTOCOffsets(AOut, TocOffsets);
-  FHeader.IndexCount := 0;
-  FHeader.IndexOffset := 0;
-  FHeader.IndexSize := 0;
-  FHeader.IcmdCount := 0;
-  FHeader.IcmdOffset := 0;
-  FHeader.IcmdSize := 0;
+  WriteSynonyms(AOut);
+  FHeader.IndexOffset := WriteIndex(AOut);
+  FHeader.IcmdOffset := WriteICmd(AOut);
   // NLS table serialization is deferred.
   FHeader.NlsOffset := 0;
   FHeader.NlsSize := 0;
