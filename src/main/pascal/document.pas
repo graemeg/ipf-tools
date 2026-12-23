@@ -119,6 +119,7 @@ type
     function NoteText: string;
     function WarningText: string;
     function CautionText: string;
+    function ReferenceText: string;
   end;
 
 implementation
@@ -493,6 +494,11 @@ end;
 function TDocument.CautionText: string;
 begin
   Result := FNls.CautionText();
+end;
+
+function TDocument.ReferenceText: string;
+begin
+  Result := FNls.ReferenceText();
 end;
 
 function TDocument.FontCount: Int;

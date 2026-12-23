@@ -62,6 +62,8 @@ type
     // recording an error and returning 0 when the 14-font limit is hit.
     function AddFont(const AFaceName: string; AHeight, AWidth,
       ACodePage: UInt16): Byte;
+    // NLS reference word used by :hdref expansions.
+    function ReferenceText: string;
     // Index registration (milestone 11): items are collected by the
     // document, resolved against the TOC in Build and written in
     // Write. AItem is TI1 / TICmd / TI2 respectively.
@@ -190,6 +192,9 @@ type
   public
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
+    // Used by :hdref, which builds its link directly.
+    procedure SetRefId(const ARefId: string);
+    procedure SetRes(ARes: UInt16);
   end;
 
   TEndLink = class(TTag)
@@ -617,6 +622,30 @@ type
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
+  // :hdref desugars to :link reftype=hd <target> + reference word
+  // + :elink, exactly as the C++ builds the synthetic input.
+  THdref = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+  end;
+
+  TFig = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TEndFig = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TFigcap = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+  end;
+
   // A compiled page: the head element (THn or TFn), its flat element
   // list, TOC data and the indexes of its cells.
   TPage = class
@@ -892,6 +921,12 @@ begin
         else if ATok.TagId = utRM then
         begin
           Child := TRm.Create(FContext, Self, ATok.Line, ATok.Col);
+          AppendChild(Child);
+          ATok := Child.Parse(ATok);
+        end
+        else if ATok.TagId = utHDRef then
+        begin
+          Child := THdref.Create(FContext, Self, ATok.Line, ATok.Col);
           AppendChild(Child);
           ATok := Child.Parse(ATok);
         end
@@ -1601,6 +1636,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utFig:
+        begin
+          Child := TFig.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utI1:
         begin
           Child := TI1.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -1814,6 +1855,12 @@ begin
         utLines:
           begin
             Child := TLines.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utFig:
+          begin
+            Child := TFig.Create(FContext, Self, Tok.Line, Tok.Col);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3907,6 +3954,153 @@ end;
 procedure TISyn.Linearize(APage: TPage; ARoot: Boolean);
 begin
   // Synonym definitions are not cell content.
+end;
+
+
+procedure TLink.SetRefId(const ARefId: string);
+begin
+  FRefId := ARefId;
+end;
+
+procedure TLink.SetRes(ARes: UInt16);
+begin
+  FRes := ARes;
+end;
+
+function THdref.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+  RefId: string;
+  Res: UInt16;
+  Link: TLink;
+begin
+  RefId := '';
+  Res := 0;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'refid' then
+        RefId := StrUpper(Value)
+      else if Key = 'res' then
+      begin
+        if ParseUInt(Value, Number) then
+          Res := UInt16(Number)
+        else
+          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+  if (RefId = '') and (Res = 0) then
+    Exit;
+  Link := TLink.Create(FContext, Self, FLine, FCol);
+  Link.SetRefId(RefId);
+  Link.SetRes(Res);
+  AppendChild(Link);
+  AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+    FContext.ReferenceText()));
+  AppendChild(TEndLink.Create(FContext, Self, FLine, FCol));
+end;
+
+function TFig.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+begin
+  Tok := ParseAttributes();
+  if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
+     (OrdAt(Tok.Text, 0) = Ord(#10)) then
+    Tok := FContext.NextToken();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if (Tok.Kind = ttTag) and (Tok.TagId = utEFig) then
+    begin
+      Child := TEndFig.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+      Break;
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utFigCap) then
+    begin
+      Child := TFigcap.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if ParseInline(Tok) then
+      Continue
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TFig.BuildText(ACell: TCell);
+begin
+  // Fig::buildText: toggle spacing, begin fig sequence, left align,
+  // toggle spacing.
+  ACell.AddByte(CellToggleSpacing);
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte($1A);
+  ACell.AddByte(1);
+  ACell.AddByte(CellToggleSpacing);
+end;
+
+function TEndFig.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TEndFig.BuildText(ACell: TCell);
+begin
+  // EFig::buildText: end fig sequence.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte($1B);
+end;
+
+function TFigcap.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and
+             ((Tok.TagId = utEUserDoc) or (Tok.TagId = utEFig))) do
+  begin
+    if ParseInline(Tok) then
+      Continue
+    else
+      Break;
+  end;
+  Result := Tok;
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);
