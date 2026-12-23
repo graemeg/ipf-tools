@@ -1,0 +1,148 @@
+unit TestSlXmpHide;
+
+interface
+
+uses
+  SysUtils, blaise.testing, document, elements, cell;
+
+type
+  TTestSlXmpHide = class(TTestCase)
+  private
+    function ParseBuilt(const ASource: string): TDocument;
+    function CellByte(const ACell: TCell; AIndex: Int): Int;
+  published
+    procedure TestSimpleListParsesItems;
+    procedure TestSimpleListEncoding;
+    procedure TestSimpleListCompactUsesLineBreak;
+    procedure TestXmpEncodesMonospaced;
+    procedure TestHideEncodesKeyPhrase;
+  end;
+
+implementation
+
+function TTestSlXmpHide.ParseBuilt(const ASource: string): TDocument;
+begin
+  Result := TDocument.Create();
+  Result.ParseString(ASource);
+  Result.Build();
+end;
+
+function TTestSlXmpHide.CellByte(const ACell: TCell; AIndex: Int): Int;
+begin
+  Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+procedure TTestSlXmpHide.TestSimpleListParsesItems;
+var
+  D: TDocument;
+  Sl: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':li. one' + #10 +
+    ':li. two' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(1, D.PageCount());
+  Sl := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Sl is TSl);
+  AssertEquals(2, Sl.ChildCount());
+  AssertTrue(Sl.ChildAt(0) is TSlLi);
+  AssertTrue(Sl.ChildAt(1) is TSlLi);
+end;
+
+procedure TTestSlXmpHide.TestSimpleListEncoding;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':li. one' + #10 +
+    ':li. two' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // Item: ESC 03 02 01, END_PARAGRAPH, word. :esl restores margin 1.
+  AssertEquals(18, C.TextCount());
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(3, CellByte(C, 1));
+  AssertEquals(2, CellByte(C, 2));
+  AssertEquals(1, CellByte(C, 3));
+  AssertEquals($FA, CellByte(C, 4));
+  AssertEquals($FF, CellByte(C, 7));
+  AssertEquals(3, CellByte(C, 8));
+  AssertEquals(2, CellByte(C, 9));
+  AssertEquals(1, CellByte(C, 10));
+  AssertEquals($FA, CellByte(C, 11));
+  AssertEquals($FF, CellByte(C, 14));
+  AssertEquals(3, CellByte(C, 15));
+  AssertEquals(2, CellByte(C, 16));
+  AssertEquals(1, CellByte(C, 17));
+end;
+
+procedure TTestSlXmpHide.TestSimpleListCompactUsesLineBreak;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl compact.' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals($FD, CellByte(C, 4));
+end;
+
+procedure TTestSlXmpHide.TestXmpEncodesMonospaced;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':xmp. code :exmp.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(8, C.TextCount());
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(2, CellByte(C, 1));
+  AssertEquals($0B, CellByte(C, 2));
+  AssertEquals($FF, CellByte(C, 5));
+  AssertEquals(2, CellByte(C, 6));
+  AssertEquals($0C, CellByte(C, 7));
+end;
+
+procedure TTestSlXmpHide.TestHideEncodesKeyPhrase;
+var
+  D: TDocument;
+  C: TCell;
+  I: Int;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide key=secret. text :ehide.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // FF, size (6+2), 0x17, 'secret', word 'text', FF 02 18.
+  AssertEquals(14, C.TextCount());
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(8, CellByte(C, 1));
+  AssertEquals($17, CellByte(C, 2));
+  for I := 0 to 5 do
+    AssertEquals(Ord('secret'[I]), CellByte(C, 3 + I));
+  AssertEquals($FF, CellByte(C, 11));
+  AssertEquals(2, CellByte(C, 12));
+  AssertEquals($18, CellByte(C, 13));
+end;
+
+end.
