@@ -1,0 +1,239 @@
+unit TestCompiler;
+
+interface
+
+uses
+  SysUtils, Generics.Collections, blaise.testing, compiler, document,
+  streams;
+
+type
+  TTestCompiler = class(TTestCase)
+  private
+    function Args(const AArgs: array of string): TList<string>;
+    procedure WriteTextFile(const APath: string; const AContent: string);
+    function ReadTextFile(const APath: string): string;
+  published
+    procedure TestDefaults;
+    procedure TestParseInputOnly;
+    procedure TestParseOutputFlag;
+    procedure TestParseSwitches;
+    procedure TestParseWarningLevel;
+    procedure TestParseLocalization;
+    procedure TestParseUnknownFlagIsUsageError;
+    procedure TestParseNoArgsIsUsageError;
+    procedure TestParseMissingOptionArgIsUsageError;
+    procedure TestParseInfoRequest;
+    procedure TestDefaultOutputFileNames;
+    procedure TestCompileWritesHspFile;
+    procedure TestCompileMissingInputFails;
+    procedure TestCompileInvalidSourceFails;
+    procedure TestWipfcEnvironmentCheck;
+  end;
+
+implementation
+
+function TTestCompiler.Args(const AArgs: array of string): TList<string>;
+var
+  I: Int;
+begin
+  Result := TList<string>.Create();
+  for I := Low(AArgs) to High(AArgs) do
+    Result.Add(AArgs[I]);
+end;
+
+procedure TTestCompiler.WriteTextFile(const APath: string;
+  const AContent: string);
+var
+  FileOut: TFileOutputStream;
+begin
+  FileOut := TFileOutputStream.Create(APath, fmCreate);
+  try
+    FileOut.Write(Pointer(AContent), Length(AContent));
+    FileOut.Flush();
+  finally
+    FileOut.Close();
+  end;
+end;
+
+function TTestCompiler.ReadTextFile(const APath: string): string;
+var
+  Reader: TStreamReader;
+begin
+  Reader := TStreamReader.Create(TFileInputStream.Create(APath));
+  try
+    Result := Reader.ReadAll();
+  finally
+    Reader.Free();
+  end;
+end;
+
+procedure TTestCompiler.TestDefaults;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(3, C.WarningLevel());
+  AssertEquals('en_US', C.Localization());
+  AssertEquals(Ord(TOutputType.HLP), Ord(C.OutputType()));
+  AssertTrue(C.Banner());
+  AssertTrue(C.Searchable());
+  AssertTrue(not C.XRef());
+  AssertEquals('', C.InputFile());
+  AssertEquals('', C.OutputFile());
+end;
+
+procedure TTestCompiler.TestParseInputOnly;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['sample.ipf'])));
+  AssertEquals('sample.ipf', C.InputFile());
+  AssertEquals('sample.hlp', C.OutputFile());
+end;
+
+procedure TTestCompiler.TestParseOutputFlag;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-o', 'out/custom.hlp',
+    'sample.ipf'])));
+  AssertEquals('sample.ipf', C.InputFile());
+  AssertEquals('out/custom.hlp', C.OutputFile());
+end;
+
+procedure TTestCompiler.TestParseSwitches;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-q', '-s', '-x', '-i',
+    'sample.ipf'])));
+  AssertTrue(not C.Banner());
+  AssertTrue(not C.Searchable());
+  AssertTrue(C.XRef());
+  AssertEquals(Ord(TOutputType.INF), Ord(C.OutputType()));
+  AssertEquals('sample.inf', C.OutputFile());
+end;
+
+procedure TTestCompiler.TestParseWarningLevel;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-w1', 'sample.ipf'])));
+  AssertEquals(1, C.WarningLevel());
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-W2', 'sample.ipf'])));
+  AssertEquals(2, C.WarningLevel());
+end;
+
+procedure TTestCompiler.TestParseLocalization;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-l', 'de_DE', 'sample.ipf'])));
+  AssertEquals('de_DE', C.Localization());
+end;
+
+procedure TTestCompiler.TestParseUnknownFlagIsUsageError;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(1, C.ParseCommandLine(Args(['-z', 'sample.ipf'])));
+end;
+
+procedure TTestCompiler.TestParseNoArgsIsUsageError;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(1, C.ParseCommandLine(Args([])));
+end;
+
+procedure TTestCompiler.TestParseMissingOptionArgIsUsageError;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(1, C.ParseCommandLine(Args(['-o'])));
+  C := TCompiler.Create();
+  AssertEquals(1, C.ParseCommandLine(Args(['-l'])));
+end;
+
+procedure TTestCompiler.TestParseInfoRequest;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(2, C.ParseCommandLine(Args(['-w?', 'sample.ipf'])));
+  AssertTrue(C.InfoMessage() <> '');
+  C := TCompiler.Create();
+  AssertEquals(2, C.ParseCommandLine(Args(['-l?', 'sample.ipf'])));
+end;
+
+procedure TTestCompiler.TestDefaultOutputFileNames;
+begin
+  AssertEquals('sample.hlp', TCompiler.DefaultOutputFile('sample.ipf',
+    TOutputType.HLP));
+  AssertEquals('sample.inf', TCompiler.DefaultOutputFile('sample.ipf',
+    TOutputType.INF));
+  AssertEquals('dir/sample.hlp', TCompiler.DefaultOutputFile(
+    'dir/sample.ipf', TOutputType.HLP));
+  AssertEquals('sample.hlp', TCompiler.DefaultOutputFile('sample',
+    TOutputType.HLP));
+end;
+
+procedure TTestCompiler.TestCompileWritesHspFile;
+var
+  C: TCompiler;
+  Data: string;
+begin
+  WriteTextFile('wipfc-test-sample.ipf',
+    ':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Hello world.' + #10 +
+    ':euserdoc.' + #10);
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-sample.ipf'])));
+  AssertEquals(0, C.Compile());
+  AssertEquals('wipfc-test-sample.hlp', C.OutputFile());
+  Data := ReadTextFile('wipfc-test-sample.hlp');
+  AssertEquals(Ord('H'), OrdAt(Data, 0));
+  AssertEquals(Ord('S'), OrdAt(Data, 1));
+  AssertEquals(Ord('P'), OrdAt(Data, 2));
+  AssertTrue(Length(Data) > 155);
+end;
+
+procedure TTestCompiler.TestCompileMissingInputFails;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-missing.ipf'])));
+  AssertEquals(1, C.Compile());
+end;
+
+procedure TTestCompiler.TestCompileInvalidSourceFails;
+var
+  C: TCompiler;
+begin
+  WriteTextFile('wipfc-test-bad.ipf', 'not an ipf document' + #10);
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-bad.ipf'])));
+  AssertEquals(1, C.Compile());
+end;
+
+procedure TTestCompiler.TestWipfcEnvironmentCheck;
+begin
+  // The check reports whether WIPFC is set; Main exits when it is
+  // not. The value depends on the test environment, so assert only
+  // that it matches GetEnvironmentVariable.
+  AssertEquals(GetEnvironmentVariable('WIPFC') <> '',
+    TCompiler.WipfcEnvironmentSet());
+end;
+
+end.

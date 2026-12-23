@@ -1,0 +1,325 @@
+{
+  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  SPDX-License-Identifier: BSD-3-Clause
+
+  Command-line front end, mirroring compiler.cpp / main.cpp: option
+  parsing, default output naming, and the parse/build/write pipeline.
+  INF output generation and full-text search are not produced by this
+  subset; the flags are accepted so scripts using them keep working.
+}
+
+unit compiler;
+
+interface
+
+uses
+  SysUtils, Generics.Collections, Streams, document, outbuffer, util;
+
+type
+  TOutputType = (HLP, INF);
+
+  TCompiler = class
+  private
+    FInputFile: string;
+    FOutputFile: string;
+    FWarningLevel: Int;
+    FOutputType: TOutputType;
+    FLocalization: string;
+    FPrintBanner: Boolean;
+    FSearch: Boolean;
+    FXRef: Boolean;
+    FInfoMessage: string;
+    // Loads <WIPFC>/<loc>.nls and <WIPFC>/entity.txt when present.
+    procedure LoadLocalization(ADoc: TDocument);
+  public
+    constructor Create;
+    // Parses argv-style arguments (without the program name).
+    // Returns 0 on success, 1 for a usage error, 2 when an info
+    // request (-w?, -l?, -c?, -d?) was made.
+    function ParseCommandLine(const AArgs: TList<string>): Int;
+    // Input name with its last extension replaced by .hlp or .inf.
+    static function DefaultOutputFile(const AInput: string;
+      AOutputType: TOutputType): string;
+    // Whether the WIPFC environment variable is set and non-empty.
+    static function WipfcEnvironmentSet: Boolean;
+    // Reads the input file, parses, builds and writes the output.
+    // Returns 0 on success, 1 on failure.
+    function Compile: Int;
+    function InputFile: string;
+    function OutputFile: string;
+    function WarningLevel: Int;
+    function OutputType: TOutputType;
+    function Localization: string;
+    function Banner: Boolean;
+    function Searchable: Boolean;
+    function XRef: Boolean;
+    function InfoMessage: string;
+    procedure PrintBanner;
+    procedure PrintUsage;
+  end;
+
+implementation
+
+constructor TCompiler.Create;
+begin
+  inherited Create();
+  FInputFile := '';
+  FOutputFile := '';
+  FWarningLevel := 3;
+  FOutputType := HLP;
+  FLocalization := 'en_US';
+  FPrintBanner := True;
+  FSearch := True;
+  FXRef := False;
+  FInfoMessage := '';
+end;
+
+function TCompiler.InputFile: string;
+begin
+  Result := FInputFile;
+end;
+
+function TCompiler.OutputFile: string;
+begin
+  Result := FOutputFile;
+end;
+
+function TCompiler.WarningLevel: Int;
+begin
+  Result := FWarningLevel;
+end;
+
+function TCompiler.OutputType: TOutputType;
+begin
+  Result := FOutputType;
+end;
+
+function TCompiler.Localization: string;
+begin
+  Result := FLocalization;
+end;
+
+function TCompiler.Banner: Boolean;
+begin
+  Result := FPrintBanner;
+end;
+
+function TCompiler.Searchable: Boolean;
+begin
+  Result := FSearch;
+end;
+
+function TCompiler.XRef: Boolean;
+begin
+  Result := FXRef;
+end;
+
+function TCompiler.InfoMessage: string;
+begin
+  Result := FInfoMessage;
+end;
+
+static function TCompiler.DefaultOutputFile(const AInput: string;
+  AOutputType: TOutputType): string;
+var
+  Dot: Int;
+  I: Int;
+begin
+  Dot := -1;
+  for I := Length(AInput) - 1 downto 0 do
+    if OrdAt(AInput, I) = Ord('.') then
+    begin
+      Dot := I;
+      Break;
+    end;
+  if Dot >= 0 then
+    Result := Copy(AInput, 0, Dot)
+  else
+    Result := AInput;
+  if AOutputType = INF then
+    Result := Result + '.inf'
+  else
+    Result := Result + '.hlp';
+end;
+
+static function TCompiler.WipfcEnvironmentSet: Boolean;
+begin
+  Result := GetEnvironmentVariable('WIPFC') <> '';
+end;
+
+function TCompiler.ParseCommandLine(const AArgs: TList<string>): Int;
+var
+  I: Int;
+  Arg: string;
+  Switch: Byte;
+  Number: UInt32;
+  InputSeen: Boolean;
+  OutputSeen: Boolean;
+begin
+  Result := 1;
+  if AArgs.Count = 0 then
+    Exit;
+  InputSeen := False;
+  OutputSeen := False;
+  I := 0;
+  while I < AArgs.Count do
+  begin
+    Arg := AArgs.Items[I];
+    if (Length(Arg) >= 2) and
+       ((OrdAt(Arg, 0) = Ord('-')) or (OrdAt(Arg, 0) = Ord('/'))) then
+    begin
+      Switch := Byte(OrdAt(Arg, 1));
+      case Switch of
+        Ord('C'), Ord('c'), Ord('d'):
+          begin
+            WriteLn('Country code and code page selection are not supported.');
+            WriteLn('Use the ''l'' option to select a localization file instead.');
+            if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
+            begin
+              FInfoMessage := 'Country and code page selection are not supported.';
+              Result := 2;
+            end;
+          end;
+        Ord('I'), Ord('i'):
+          FOutputType := INF;
+        Ord('L'), Ord('l'):
+          begin
+            if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
+            begin
+              FInfoMessage := 'xx_YY is the root name of a localization file' +
+                #10 + 'with the full name xx_YY.nls. See en_US.nls for an example.';
+              Result := 2;
+            end
+            else if I + 1 >= AArgs.Count then
+              Exit(1)
+            else
+            begin
+              Inc(I);
+              FLocalization := AArgs.Items[I];
+            end;
+          end;
+        Ord('O'), Ord('o'):
+          begin
+            if I + 1 >= AArgs.Count then
+              Exit(1);
+            Inc(I);
+            FOutputFile := AArgs.Items[I];
+            OutputSeen := True;
+          end;
+        Ord('Q'), Ord('q'):
+          FPrintBanner := False;
+        Ord('S'), Ord('s'):
+          FSearch := False;
+        Ord('W'), Ord('w'):
+          begin
+            if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
+            begin
+              FInfoMessage := '-wN where N is one of 1, 2, or 3';
+              Result := 2;
+            end
+            else if ParseUInt(Copy(Arg, 2, Length(Arg) - 2), Number) then
+              FWarningLevel := Int(Number)
+            else
+              FWarningLevel := 3;
+          end;
+        Ord('X'), Ord('x'):
+          FXRef := True;
+      else
+        Exit(1);
+      end;
+    end
+    else if not InputSeen then
+    begin
+      FInputFile := Arg;
+      InputSeen := True;
+    end
+    else
+      WriteLn('Warning: extra filename ''' + Arg + ''' will be ignored');
+    Inc(I);
+  end;
+  if not InputSeen then
+  begin
+    WriteLn('Fatal Error: You must specify an input file');
+    Exit(1);
+  end;
+  if not OutputSeen then
+    FOutputFile := DefaultOutputFile(FInputFile, FOutputType);
+  if Result <> 2 then
+    Result := 0;
+end;
+
+procedure TCompiler.LoadLocalization(ADoc: TDocument);
+var
+  Base: string;
+  Path: string;
+begin
+  Base := GetEnvironmentVariable('WIPFC');
+  if Base = '' then
+    Exit;
+  if OrdAt(Base, Length(Base) - 1) <> Ord('/') then
+    Base := Base + '/';
+  Path := Base + FLocalization + '.nls';
+  if FileExists(Path) then
+    ADoc.NlsTable().LoadNlsFile(Path);
+  Path := Base + 'entity.txt';
+  if FileExists(Path) then
+    ADoc.NlsTable().LoadEntityFile(Path);
+end;
+
+function TCompiler.Compile: Int;
+var
+  Doc: TDocument;
+  Reader: TStreamReader;
+  Buf: TOutBuffer;
+begin
+  Result := 1;
+  if FInputFile = '' then
+    Exit;
+  try
+    Reader := TStreamReader.Create(TFileInputStream.Create(FInputFile));
+    try
+      Doc := TDocument.Create();
+      LoadLocalization(Doc);
+      Doc.ParseString(Reader.ReadAll());
+    finally
+      Reader.Free();
+    end;
+    Doc.Build();
+    Buf := TOutBuffer.Create();
+    Doc.Write(Buf);
+    Buf.SaveToFile(FOutputFile);
+    Result := 0;
+  except
+    on E: Exception do
+      WriteLn('Fatal Error: ' + E.Message);
+  end;
+end;
+
+procedure TCompiler.PrintBanner;
+begin
+  WriteLn('Open Watcom OS/2 Help Compiler');
+  WriteLn('Copyright (c) 2009-2026 The Open Watcom Contributors. All Rights Reserved.');
+  WriteLn('Source code is available under the Sybase Open Watcom Public License.');
+  WriteLn('See https://github.com/open-watcom/open-watcom-v2#readme for details.');
+end;
+
+procedure TCompiler.PrintUsage;
+begin
+  PrintBanner();
+  WriteLn('Usage:');
+  WriteLn('wipfc [-switches] [-options] infile [outfile]');
+  WriteLn();
+  WriteLn('Switches');
+  WriteLn('-i  generate outfile.inf instead of outfile.hlp');
+  WriteLn('-s  do not generate full text search tables');
+  WriteLn('-x  generate and display cross-reference list');
+  WriteLn();
+  WriteLn('Options');
+  WriteLn('-l xx_YY localization code (default: en_US)');
+  WriteLn('-o name  set the output file path, name and extension');
+  WriteLn('-q       operate quietly');
+  WriteLn('-wn      1 digit warning level  (default: 3)');
+  WriteLn('-X?      display help on option X');
+end;
+
+end.
