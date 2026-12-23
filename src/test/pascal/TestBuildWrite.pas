@@ -23,6 +23,8 @@ type
     procedure TestWriteHeaderAndToc;
     procedure TestWriteResAndNameMaps;
     procedure TestWriteSetsNlsHeader;
+    procedure TestExternalLinkEncodesDatabase;
+    procedure TestWriteSetsDbHeader;
     procedure TestWriteSearchTable;
     procedure TestWriteNoSearchTableWhenDisabled;
     procedure TestWriteDictContainsWords;
@@ -286,6 +288,45 @@ begin
   D.Write(Buf);
   AssertEquals(0, Int(D.Header().SearchOffset));
   AssertEquals(0, Int(D.Header().SearchSize));
+end;
+
+procedure TTestBuildWrite.TestExternalLinkEncodesDatabase;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. See :link database="other.hlp" refid=TARGET. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // Paragraph: END_PARAGRAPH, 'See', ESC size 1F db=0 len=6 'TARGET',
+  // 'here', ESC 02 08.
+  AssertTrue(CellByte(C, 3) = $FF);
+  AssertEquals(10, CellByte(C, 4)); // size = total (11) - 1
+  AssertEquals($1F, CellByte(C, 5));
+  AssertEquals(0, CellByte(C, 6)); // first database in sorted order
+  AssertEquals(6, CellByte(C, 7));
+  AssertEquals(Ord('T'), CellByte(C, 8));
+end;
+
+procedure TTestBuildWrite.TestWriteSetsDbHeader;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. See :link database="other.hlp" refid=TARGET. here :elink.' + #10 +
+    ':p. Again :link database="other.hlp" refid=OTHER. :elink.' + #10 +
+    ':euserdoc.' + #10);
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  // Duplicate database names are registered once.
+  AssertTrue(D.ExtHeader().DbOffset <> 0);
+  AssertEquals(1, Int(D.ExtHeader().DbCount));
+  AssertEquals(10, Int(D.ExtHeader().DbSize));
 end;
 
 procedure TTestBuildWrite.TestWriteResAndNameMaps;

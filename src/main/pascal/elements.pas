@@ -50,6 +50,11 @@ type
     // Records that the word with global index AIndex occurs on page
     // APage, for the full-text-search table.
     procedure MarkWordPage(AIndex: UInt16; APage: Int);
+    // Registers an external database name for the db table;
+    // False when the 255-entry limit is reached.
+    function AddExtFile(const AName: string): Boolean;
+    // Table index of a registered external database name.
+    function ExtFileIndex(const AName: string): Byte;
     // Page (TOC) index for a res / id / name; -1 when unknown.
     function TocIndexByRes(ARes: UInt16): Int;
     function TocIndexById(const AKey: string): Int;
@@ -197,7 +202,7 @@ type
   private
     FRefId: string;
     FRes: UInt16;
-    FHasDatabase: Boolean;
+    FDatabase: string;
     FHypergraphic: Boolean;
     function ParseAttributes: TToken; override;
   public
@@ -1488,8 +1493,13 @@ begin
         else
           FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
       end
-      else if Key = 'db' then
-        FHasDatabase := True
+      else if (Key = 'database') or (Key = 'db') then
+      begin
+        FDatabase := Value;
+        if not FContext.AddExtFile(Value) then
+          FContext.RecordError('Too many external files at line ' +
+            IntToStr(Tok.Line));
+      end
       else
         FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
           IntToStr(Tok.Line));
@@ -1519,17 +1529,40 @@ function TLink.Parse(ATok: TToken): TToken;
 begin
   FRefId := '';
   FRes := 0;
-  FHasDatabase := False;
+  FDatabase := '';
   Result := ParseAttributes();
 end;
 
 procedure TLink.BuildText(ACell: TCell);
 var
   TocIndex: Int;
+  Start: Int;
+  RefId: string;
 begin
-  if FHasDatabase then
+  if FDatabase <> '' then
   begin
-    FContext.RecordError('External links (db=) not supported');
+    if FRefId = '' then
+      FContext.RecordError('External link without refid')
+    else
+    begin
+      // Link::doTopic external branch: ESC, size, type (0x1F text /
+      // 0x0F hypergraphic), database index, refid length, refid.
+      // The refid is truncated so the whole escape stays <= 255 bytes.
+      RefId := FRefId;
+      if Length(RefId) > 250 then
+        RefId := Copy(RefId, 0, 250);
+      Start := ACell.GetPos();
+      ACell.AddByte(CellEscape);
+      ACell.AddByte(0); // patched below
+      if FHypergraphic then
+        ACell.AddByte($0F)
+      else
+        ACell.AddByte($1F);
+      ACell.AddByte(FContext.ExtFileIndex(FDatabase));
+      ACell.AddByte(Byte(Length(RefId)));
+      ACell.AddText(RefId);
+      ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+    end;
     Exit;
   end;
   if (FRes <> 0) or (FRefId <> '') then

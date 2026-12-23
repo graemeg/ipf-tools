@@ -21,13 +21,14 @@ interface
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls, strings, gnames;
+  controls, strings, gnames, extfiles;
 
 type
   TDocument = class(TObject, IParseContext)
   private
     FLexer: TLexer;
     FDict: TGlobalDictionary;
+    FExtFiles: TExternalFiles;
     FNls: TNls;
     FPages: TList<TPage>;
     FErrors: TList<string>;
@@ -127,6 +128,8 @@ type
     procedure DefineNameit(const ACommandText: string);
     function GlobalIndex(const AText: string): UInt16;
     procedure MarkWordPage(AIndex: UInt16; APage: Int);
+    function AddExtFile(const AName: string): Boolean;
+    function ExtFileIndex(const AName: string): Byte;
     function TocIndexByRes(ARes: UInt16): Int;
     function BitmapOffset(const AName: string): UInt32;
     procedure PushImbed(const AFileName: string);
@@ -155,6 +158,7 @@ constructor TDocument.Create;
 begin
   inherited Create();
   FDict := TGlobalDictionary.Create();
+  FExtFiles := TExternalFiles.Create();
   FNls := TNls.Create();
   FPages := TList<TPage>.Create();
   FErrors := TList<string>.Create();
@@ -554,6 +558,16 @@ begin
   FDict.WordByIndex(AIndex).OnPage(APage);
 end;
 
+function TDocument.AddExtFile(const AName: string): Boolean;
+begin
+  Result := FExtFiles.AddFile(AName);
+end;
+
+function TDocument.ExtFileIndex(const AName: string): Byte;
+begin
+  Result := FExtFiles.IndexOf(AName);
+end;
+
 procedure TDocument.SetSearchable(AValue: Boolean);
 begin
   FSearchable := AValue;
@@ -833,6 +847,7 @@ begin
   for I := 0 to FI2List.Count - 1 do
     AttachI2(FI2List.Items[I]);
   FDict.Convert(FPages.Count);
+  FExtFiles.Convert();
   for I := 0 to FPages.Count - 1 do
     FPages.Items[I].Linearize();
   for I := 0 to FPages.Count - 1 do
@@ -1101,9 +1116,9 @@ begin
   FHeader.NlsSize := FNls.ByteLength();
   FExtHeader.StringsOffset := FStrings.Write(AOut);
   FExtHeader.StringsSize := UInt16(FStrings.Size());
-  FExtHeader.DbOffset := 0;
-  FExtHeader.DbCount := 0;
-  FExtHeader.DbSize := 0;
+  FExtHeader.DbOffset := FExtFiles.Write(AOut);
+  FExtHeader.DbCount := UInt16(FExtFiles.Size());
+  FExtHeader.DbSize := FExtFiles.ByteLength();
   FExtHeader.FontOffset := FFonts.Write(AOut);
   FExtHeader.FontCount := UInt16(FFonts.Count());
   FExtHeader.CtrlOffset := FControls.Write(AOut);
