@@ -355,6 +355,52 @@ type
     procedure BuildText(ACell: TCell); override;
   end;
 
+  TDl = class(TTag)
+  private
+    FTabSize: Int;
+    FBreakage: Int; // 0 none, 1 fit, 2 all
+    FCompact: Boolean;
+    FEndDlSeen: Boolean;
+    function ParseAttributes: TToken; override;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
+  end;
+
+  TDt = class(TTag)
+  private
+    FIndent: Int;
+    FTabSize: Int;
+    FBreakage: Int;
+    FCompact: Boolean;
+    FTextLength: Int;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AIndent: Int; ATabSize: Int;
+      ABreakage: Int; ACompact: Boolean);
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TDd = class(TTag)
+  private
+    FIndent: Int;
+    FTabSize: Int;
+    FDoBreak: Boolean;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AIndent: Int; ATabSize: Int;
+      ADoBreak: Boolean);
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TEndDl = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   // A compiled page: the head element (THn or TFn), its flat element
   // list, TOC data and the indexes of its cells.
   TPage = class
@@ -1271,6 +1317,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utDL:
+        begin
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utXMP:
         begin
           Child := TXmp.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -1418,6 +1470,12 @@ begin
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
+        utDL:
+          begin
+            Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
         utSL:
           begin
             Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -1494,6 +1552,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utDL:
+        begin
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utEUL:
         begin
           // Recorded as a flag (not a child, so :li counts stay
@@ -1536,6 +1600,12 @@ begin
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
       Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
+    begin
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -1848,6 +1918,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utDL:
+        begin
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utESL:
         begin
           FEndSlSeen := True;
@@ -1901,6 +1977,12 @@ begin
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
       Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
+    begin
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -2093,6 +2175,267 @@ begin
   ACell.AddByte(CellEscape);
   ACell.AddByte(2);
   ACell.AddByte($18);
+end;
+
+function TDl.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+begin
+  FTabSize := 10;
+  FBreakage := 0;
+  FCompact := False;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'tsize' then
+      begin
+        if ParseUInt(Value, Number) then
+          FTabSize := Int(Number)
+        else
+          FContext.RecordError('Bad tsize value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'break' then
+      begin
+        if Value = 'none' then
+          FBreakage := 0
+        else if Value = 'fit' then
+          FBreakage := 1
+        else if Value = 'all' then
+          FBreakage := 2
+        else
+          FContext.RecordError('Bad break value at line ' + IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'compact' then
+        FCompact := True
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+procedure TDl.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  for I := 0 to FChildren.Count - 1 do
+    FChildren.Items[I].Linearize(APage, False);
+  if FEndDlSeen then
+    APage.AddElement(TEndDl.Create(FContext, Self, FLine, FCol));
+end;
+
+function TDl.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+  First: Boolean;
+begin
+  FEndDlSeen := False;
+  Tok := ParseAttributes();
+  First := True;
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if ParseInline(Tok) then
+      Continue;
+    if Tok.Kind <> ttTag then
+      Break;
+    case Tok.TagId of
+      utDT:
+        begin
+          Child := TDt.Create(FContext, Self, Tok.Line, Tok.Col, 1,
+            FTabSize, FBreakage, FCompact and not First);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          First := False;
+        end;
+      utDD:
+        begin
+          // A :dd with no preceding :dt (or after :dthd/:ddhd).
+          FContext.RecordError(':dd without preceding :dt at line ' +
+            IntToStr(Tok.Line));
+          Tok := SkipAttributes();
+        end;
+      utEDL:
+        begin
+          FEndDlSeen := True;
+          Tok := SkipAttributes();
+          Break;
+        end;
+      utDL:
+        begin
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utUL:
+        begin
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utOL:
+        begin
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utSL:
+        begin
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+    else
+      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
+        IntToStr(Tok.Line));
+      Tok := SkipAttributes();
+    end;
+  end;
+  Result := Tok;
+end;
+
+constructor TDt.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AIndent: Int; ATabSize: Int;
+  ABreakage: Int; ACompact: Boolean);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FIndent := AIndent;
+  FTabSize := ATabSize;
+  FBreakage := ABreakage;
+  FCompact := ACompact;
+  FTextLength := 0;
+end;
+
+function TDt.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+  DoBreak: Boolean;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if Tok.Kind = ttWord then
+      Inc(FTextLength, Length(Tok.Text))
+    else if Tok.Kind = ttPunctuation then
+      Inc(FTextLength)
+    else if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
+            (OrdAt(Tok.Text, 0) <> Ord(#10)) then
+      Inc(FTextLength);
+    if (Tok.Kind = ttTag) and (Tok.TagId = utDD) then
+    begin
+      if FBreakage = 2 then
+        DoBreak := True
+      else if FBreakage = 1 then
+        DoBreak := FTextLength >= FTabSize
+      else
+        DoBreak := False;
+      Child := TDd.Create(FContext, Self, Tok.Line, Tok.Col, FIndent,
+        FTabSize, DoBreak);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+      Continue;
+    end;
+    if ParseInline(Tok) then
+      Continue
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TDt.BuildText(ACell: TCell);
+begin
+  // Dt inserts Lm(indent) and then P (or BrCmd when compact).
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(Byte(FIndent));
+  if FCompact then
+    ACell.AddByte(CellLineBreak)
+  else
+    ACell.AddByte(CellEndParagraph);
+end;
+
+constructor TDd.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AIndent: Int; ATabSize: Int;
+  ADoBreak: Boolean);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FIndent := AIndent;
+  FTabSize := ATabSize;
+  FDoBreak := ADoBreak;
+end;
+
+function TDd.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if (Tok.Kind = ttTag) and ((Tok.TagId = utDT) or
+       (Tok.TagId = utDD) or (Tok.TagId = utEDL)) then
+      Break;
+    if ParseInline(Tok) then
+      Continue
+    else
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TDd.BuildText(ACell: TCell);
+begin
+  // Dd inserts Lm(indent + tabSize), then BrCmd when breaking.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(Byte(FIndent + FTabSize));
+  if FDoBreak then
+    ACell.AddByte(CellLineBreak);
+end;
+
+function TEndDl.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TEndDl.BuildText(ACell: TCell);
+begin
+  // EDl::buildText: restore the left margin to 1.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(1);
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);

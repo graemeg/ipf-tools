@@ -1,7 +1,7 @@
 program TestRunner;
 
 uses
-  SysUtils, blaise.testing, blaise.testing.runner.text, TestLexer, TestOutBuffer, TestGDict, TestCell, TestNls, TestDocument, TestBuildWrite, TestCompiler, TestOl, TestSlXmpHide;
+  SysUtils, blaise.testing, blaise.testing.runner.text, TestLexer, TestOutBuffer, TestGDict, TestCell, TestNls, TestDocument, TestBuildWrite, TestCompiler, TestOl, TestSlXmpHide, TestDl;
 
 begin
   RegisterTest(TTestLexer);
@@ -14,5 +14,6 @@ begin
   RegisterTest(TTestCompiler);
   RegisterTest(TTestOl);
   RegisterTest(TTestSlXmpHide);
+  RegisterTest(TTestDl);
   Halt(RunAll());
 end.
