@@ -23,6 +23,8 @@ type
     procedure TestWriteHeaderAndToc;
     procedure TestWriteResAndNameMaps;
     procedure TestWriteSetsNlsHeader;
+    procedure TestWriteSearchTable;
+    procedure TestWriteNoSearchTableWhenDisabled;
     procedure TestWriteDictContainsWords;
     procedure TestBuildNestedHeadingHasChildrenFlag;
   end;
@@ -246,6 +248,44 @@ begin
   D.Write(Buf);
   AssertEquals(84, Int(D.Header().NlsSize));
   AssertTrue(D.Header().NlsOffset <> 0);
+end;
+
+procedure TTestBuildWrite.TestWriteSearchTable;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Alpha' + #10 +
+    ':p. common word' + #10 +
+    ':h1. Beta' + #10 +
+    ':p. common other' + #10 +
+    ':euserdoc.' + #10);
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  AssertTrue(D.Header().SearchOffset <> 0);
+  AssertTrue(D.Header().SearchSize > 0);
+  // Search table is written after the cells, before the ext header.
+  AssertTrue(D.Header().SearchOffset < D.Header().ExtOffset);
+  AssertTrue(D.Header().SearchOffset + D.Header().SearchSize <=
+    D.Header().ExtOffset);
+end;
+
+procedure TTestBuildWrite.TestWriteNoSearchTableWhenDisabled;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+begin
+  D := TDocument.Create();
+  D.SetSearchable(False);
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  D.Build();
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  AssertEquals(0, Int(D.Header().SearchOffset));
+  AssertEquals(0, Int(D.Header().SearchSize));
 end;
 
 procedure TTestBuildWrite.TestWriteResAndNameMaps;

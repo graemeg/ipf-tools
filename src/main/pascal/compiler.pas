@@ -279,6 +279,7 @@ begin
     Reader := TStreamReader.Create(TFileInputStream.Create(FInputFile));
     try
       Doc := TDocument.Create();
+      Doc.SetSearchable(FSearch);
       LoadLocalization(Doc);
       Doc.ParseString(Reader.ReadAll());
     finally

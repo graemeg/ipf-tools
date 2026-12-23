@@ -55,6 +55,10 @@ type
     // first; built from IPFCIMBED in Create, mirroring
     // Document's _ipfcimbed_paths.
     FImbedPaths: TList<string>;
+    // Generate the full-text-search table (default, as in the C++
+    // original; -s turns it off).
+    FSearchable: Boolean;
+    FBigFts: Boolean;
     procedure RebuildImbedPaths(const AEnvValue: string);
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
@@ -92,6 +96,8 @@ type
     // Writes the .hlp file image into AOut (header rewritten last).
     // Requires Build first.
     procedure Write(AOut: TOutBuffer);
+    // Enables/disables full-text-search table generation.
+    procedure SetSearchable(AValue: Boolean);
     function PageCount: Int;
     function PageAt(AIndex: Int): TPage;
     function ErrorCount: Int;
@@ -120,6 +126,7 @@ type
     function HeaderCutOff: Int;
     procedure DefineNameit(const ACommandText: string);
     function GlobalIndex(const AText: string): UInt16;
+    procedure MarkWordPage(AIndex: UInt16; APage: Int);
     function TocIndexByRes(ARes: UInt16): Int;
     function BitmapOffset(const AName: string): UInt32;
     procedure PushImbed(const AFileName: string);
@@ -154,6 +161,8 @@ begin
   FNameits := TDictionary<string, string>.Create();
   FTitle := '';
   FHeaderCutOff := 3;
+  FSearchable := True;
+  FBigFts := False;
   FHeader := TIpfHeader.Create();
   FExtHeader := TIpfExtHeader.Create();
   FCells := TList<TCell>.Create();
@@ -540,6 +549,16 @@ begin
   Result := FDict.FindIndex(AText);
 end;
 
+procedure TDocument.MarkWordPage(AIndex: UInt16; APage: Int);
+begin
+  FDict.WordByIndex(AIndex).OnPage(APage);
+end;
+
+procedure TDocument.SetSearchable(AValue: Boolean);
+begin
+  FSearchable := AValue;
+end;
+
 function TDocument.BitmapOffset(const AName: string): UInt32;
 begin
   // Bitmap file conversion is deferred (milestone 20): names
@@ -820,6 +839,8 @@ begin
     FPages.Items[I].BuildLocalDictionary();
   for J := 0 to FCells.Count - 1 do
     FCells.Items[J].Build();
+  if FSearchable then
+    FBigFts := FDict.BuildFts();
   FBuilt := True;
 end;
 
@@ -1094,6 +1115,13 @@ begin
     CellOffsets.Add(FCells.Items[I].Write(AOut));
   FHeader.CellCount := UInt16(FCells.Count);
   FHeader.CellOffsetOffset := WriteCellOffsets(AOut, CellOffsets);
+  if FSearchable then
+  begin
+    FHeader.SearchOffset := FDict.WriteFts(AOut, FBigFts);
+    if FBigFts then
+      FHeader.SearchOffset := FHeader.SearchOffset or $80000000;
+    FHeader.SearchSize := FDict.FtsLength();
+  end;
   // Child (split) windows are not produced by this subset.
   FExtHeader.ChildPagesOffset := 0;
   FExtHeader.ChildPagesSize := 0;

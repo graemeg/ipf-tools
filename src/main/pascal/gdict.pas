@@ -7,7 +7,8 @@
   case-insensitively (case-sensitive tie-break, as in
   GlobalDictionaryWord::operator<), indexed by Convert after parsing,
   and written as length-prefixed strings (length byte includes itself,
-  truncated to at most 254 text bytes). FTS page tracking is deferred.
+  truncated to at most 254 text bytes). Each word also carries an
+  FTSElement tracking the pages it occurs on.
 }
 
 unit gdict;
@@ -15,10 +16,12 @@ unit gdict;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer;
+  SysUtils, Generics.Collections, outbuffer, fts;
 
 type
   TGDictWord = class
+  private
+    FFts: TFTSElement;
   public
     Text: string;
     Index: UInt16;
@@ -30,28 +33,44 @@ type
     // Writes length byte (text bytes + 1, truncated to 255 total) then
     // the text. Returns the length byte written.
     function WriteWord(AOut: TOutBuffer): UInt32;
+    // FTS forwarding (GlobalDictionaryWord in the C++ original).
+    procedure SetPages(ACount: Int);
+    procedure OnPage(AI: Int);
+    procedure BuildFts;
+    function IsBigFts: Boolean;
+    function WriteFts(AOut: TOutBuffer; ABig: Boolean): UInt32;
   end;
 
   TGlobalDictionary = class
   private
     FWords: TList<TGDictWord>;
     FBytes: UInt32;
+    FFtsBytes: UInt32;
     function FindPosition(const AText: string): Int;
   public
     constructor Create;
     // Inserts AText in sorted order; returns the existing word when an
     // exact duplicate is already present.
     function Insert(const AText: string): TGDictWord;
-    // Assigns indexes 0..Count-1 in sorted order. Call after parsing,
-    // before local dictionary construction.
+    // Assigns indexes 0..Count-1 in sorted order and sizes each word's
+    // FTS bitstring for APageCount pages. Call after parsing, before
+    // local dictionary construction.
     procedure Convert(APageCount: Int);
     function FindIndex(const AText: string): UInt16;
     function FindWord(const AText: string): TGDictWord;
     function WordAt(I: Int): TGDictWord;
+    function WordByIndex(AIndex: UInt16): TGDictWord;
     function Size: Int;
     function Length: UInt32;
     // Writes all words in sorted order; returns the start position.
     function Write(AOut: TOutBuffer): UInt32;
+    // Compresses every word's FTS entry; returns True when any entry
+    // needs a 16-bit size header.
+    function BuildFts: Boolean;
+    // Writes all FTS entries in dictionary order; returns the start
+    // position.
+    function WriteFts(AOut: TOutBuffer; ABig: Boolean): UInt32;
+    function FtsLength: UInt32;
   end;
 
 implementation
@@ -61,6 +80,32 @@ begin
   inherited Create();
   Text := AText;
   Index := 0;
+  FFts := TFTSElement.Create();
+end;
+
+procedure TGDictWord.SetPages(ACount: Int);
+begin
+  FFts.SetPages(ACount);
+end;
+
+procedure TGDictWord.OnPage(AI: Int);
+begin
+  FFts.OnPage(AI);
+end;
+
+procedure TGDictWord.BuildFts;
+begin
+  FFts.Build();
+end;
+
+function TGDictWord.IsBigFts: Boolean;
+begin
+  Result := FFts.IsBigFts();
+end;
+
+function TGDictWord.WriteFts(AOut: TOutBuffer; ABig: Boolean): UInt32;
+begin
+  Result := FFts.Write(AOut, ABig);
 end;
 
 function TGDictWord.CompareTextTo(const AText: string): Int;
@@ -139,7 +184,10 @@ var
   I: Int;
 begin
   for I := 0 to FWords.Count - 1 do
+  begin
     FWords.Items[I].Index := UInt16(I);
+    FWords.Items[I].SetPages(APageCount);
+  end;
 end;
 
 function TGlobalDictionary.FindWord(const AText: string): TGDictWord;
@@ -168,6 +216,11 @@ begin
   Result := FWords.Items[I];
 end;
 
+function TGlobalDictionary.WordByIndex(AIndex: UInt16): TGDictWord;
+begin
+  Result := FWords.Items[AIndex];
+end;
+
 function TGlobalDictionary.Size: Int;
 begin
   Result := FWords.Count;
@@ -185,6 +238,34 @@ begin
   Result := UInt32(AOut.Position());
   for I := 0 to FWords.Count - 1 do
     FBytes := FBytes + FWords.Items[I].WriteWord(AOut);
+end;
+
+function TGlobalDictionary.BuildFts: Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to FWords.Count - 1 do
+  begin
+    FWords.Items[I].BuildFts();
+    if FWords.Items[I].IsBigFts() then
+      Result := True;
+  end;
+end;
+
+function TGlobalDictionary.WriteFts(AOut: TOutBuffer;
+  ABig: Boolean): UInt32;
+var
+  I: Int;
+begin
+  Result := UInt32(AOut.Position());
+  for I := 0 to FWords.Count - 1 do
+    FFtsBytes := FFtsBytes + FWords.Items[I].WriteFts(AOut, ABig);
+end;
+
+function TGlobalDictionary.FtsLength: UInt32;
+begin
+  Result := FFtsBytes;
 end;
 
 end.

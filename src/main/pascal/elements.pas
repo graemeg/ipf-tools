@@ -47,6 +47,9 @@ type
     // Global dictionary index of an interned word (after Build's
     // Convert call); raises when absent.
     function GlobalIndex(const AText: string): UInt16;
+    // Records that the word with global index AIndex occurs on page
+    // APage, for the full-text-search table.
+    procedure MarkWordPage(AIndex: UInt16; APage: Int);
     // Page (TOC) index for a res / id / name; -1 when unknown.
     function TocIndexByRes(ARes: UInt16): Int;
     function TocIndexById(const AKey: string): Int;
@@ -6840,6 +6843,7 @@ begin
   else
   begin
     FCurrentCell.AddTextToLD(AIndex);
+    FContext.MarkWordPage(AIndex, FIndex);
     Result := False;
   end;
 end;
