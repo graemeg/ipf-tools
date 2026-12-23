@@ -58,6 +58,10 @@ type
     function NoteText: string;
     function WarningText: string;
     function CautionText: string;
+    // Registers a font entry (deduplicated); returns its index,
+    // recording an error and returning 0 when the 14-font limit is hit.
+    function AddFont(const AFaceName: string; AHeight, AWidth,
+      ACodePage: UInt16): Byte;
   end;
 
   TElement = class(TObject, IBuildable)
@@ -509,6 +513,28 @@ type
     procedure BuildText(ACell: TCell); override;
   end;
 
+  TFont = class(TTag)
+  private
+    FIndex: Byte;
+    function ParseAttributes: TToken; override;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TColor = class(TTag)
+  private
+    FForeground: Byte;
+    FBackground: Byte;
+    FSetForeground: Boolean;
+    FSetBackground: Boolean;
+    function ParseAttributes: TToken; override;
+    function ParseColorName(const AName: string): Byte;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   // A compiled page: the head element (THn or TFn), its flat element
   // list, TOC data and the indexes of its cells.
   TPage = class
@@ -766,6 +792,18 @@ begin
         else if ATok.TagId = utLM then
         begin
           Child := TLm.Create(FContext, Self, ATok.Line, ATok.Col);
+          AppendChild(Child);
+          ATok := Child.Parse(ATok);
+        end
+        else if ATok.TagId = utFont then
+        begin
+          Child := TFont.Create(FContext, Self, ATok.Line, ATok.Col);
+          AppendChild(Child);
+          ATok := Child.Parse(ATok);
+        end
+        else if ATok.TagId = utColor then
+        begin
+          Child := TColor.Create(FContext, Self, ATok.Line, ATok.Col);
           AppendChild(Child);
           ATok := Child.Parse(ATok);
         end
@@ -3136,6 +3174,225 @@ begin
   ACell.AddByte(CellEscape);
   ACell.AddByte(2);
   ACell.AddByte($1B);
+end;
+
+function TFont.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  FaceName: string;
+  Height: UInt32;
+  Width: UInt32;
+  CodePage: UInt32;
+  IsDefault: Boolean;
+  XPos: Int;
+  Number: UInt32;
+begin
+  FaceName := '';
+  Height := 0;
+  Width := 0;
+  CodePage := $FFFF;
+  IsDefault := False;
+  FIndex := 0;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'facename' then
+      begin
+        if Value = 'default' then
+        begin
+          IsDefault := True;
+          FaceName := '';
+          Height := 0;
+          Width := 0;
+        end
+        else
+          FaceName := Value;
+      end
+      else if Key = 'size' then
+      begin
+        XPos := Pos('x', Value);
+        if (XPos >= 0) and ParseUInt(Copy(Value, 0, XPos), Height) and
+           ParseUInt(Copy(Value, XPos + 1, Length(Value) - XPos - 1), Width) then
+        begin
+          if (Height = 0) or (Width = 0) then
+          begin
+            IsDefault := True;
+            Height := 0;
+            Width := 0;
+          end;
+        end
+        else
+          FContext.RecordError('Bad size value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'codepage' then
+      begin
+        if ParseUInt(Value, Number) then
+          CodePage := Number
+        else
+          FContext.RecordError('Bad codepage value at line ' + IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  if not IsDefault then
+    FIndex := FContext.AddFont(FaceName, UInt16(Height), UInt16(Width),
+      UInt16(CodePage));
+  Result := FContext.NextToken();
+end;
+
+function TFont.Parse(ATok: TToken): TToken;
+begin
+  Result := ParseAttributes();
+end;
+
+procedure TFont.BuildText(ACell: TCell);
+begin
+  // Font::buildText: ESC 03 19 <font index>.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte($19);
+  ACell.AddByte(FIndex);
+end;
+
+function TColor.ParseColorName(const AName: string): Byte;
+begin
+  if AName = 'default' then
+    Result := 0
+  else if AName = 'blue' then
+    Result := 1
+  else if AName = 'red' then
+    Result := 2
+  else if AName = 'pink' then
+    Result := 3
+  else if AName = 'green' then
+    Result := 4
+  else if AName = 'cyan' then
+    Result := 5
+  else if AName = 'yellow' then
+    Result := 6
+  else if (AName = 'neutral') or (AName = 'brown') then
+    Result := 7
+  else if AName = 'darkgray' then
+    Result := 8
+  else if AName = 'darkblue' then
+    Result := 9
+  else if AName = 'darkred' then
+    Result := 10
+  else if AName = 'darkpink' then
+    Result := 11
+  else if AName = 'darkgreen' then
+    Result := 12
+  else if AName = 'darkcyan' then
+    Result := 13
+  else if AName = 'black' then
+    Result := 14
+  else if AName = 'palegray' then
+    Result := 15
+  else
+  begin
+    FContext.RecordError('Bad color value ' + AName + ' at line ' +
+      IntToStr(FLine));
+    Result := 0;
+  end;
+end;
+
+function TColor.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+begin
+  FForeground := 0;
+  FBackground := 0;
+  FSetForeground := False;
+  FSetBackground := False;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'fc' then
+      begin
+        FForeground := ParseColorName(Value);
+        FSetForeground := True;
+      end
+      else if Key = 'bc' then
+      begin
+        FBackground := ParseColorName(Value);
+        FSetBackground := True;
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+function TColor.Parse(ATok: TToken): TToken;
+begin
+  Result := ParseAttributes();
+end;
+
+procedure TColor.BuildText(ACell: TCell);
+begin
+  // Color::buildText: ESC 03 13 <fg> and/or ESC 03 14 <bg>.
+  if FSetForeground then
+  begin
+    ACell.AddByte(CellEscape);
+    ACell.AddByte(3);
+    ACell.AddByte($13);
+    ACell.AddByte(FForeground);
+  end;
+  if FSetBackground then
+  begin
+    ACell.AddByte(CellEscape);
+    ACell.AddByte(3);
+    ACell.AddByte($14);
+    ACell.AddByte(FBackground);
+  end;
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);

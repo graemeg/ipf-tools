@@ -20,7 +20,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
-  elements, gdict, nls, util, ipfheader, outbuffer, cell;
+  elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -39,6 +39,7 @@ type
     FResMap: TDictionary<UInt16, Int>;
     FNameMap: TDictionary<string, Int>;
     FBuilt: Boolean;
+    FFonts: TFontCollection;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -78,6 +79,7 @@ type
     function NlsTable: TNls;
     function Header: TIpfHeader;
     function ExtHeader: TIpfExtHeader;
+    function FontCount: Int;
     function CellCount: Int;
     function CellAt(AIndex: Int): TCell;
     // IParseContext implementation.
@@ -93,6 +95,8 @@ type
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
+    function AddFont(const AFaceName: string; AHeight, AWidth,
+      ACodePage: UInt16): Byte;
     function NoteText: string;
     function WarningText: string;
     function CautionText: string;
@@ -116,6 +120,7 @@ begin
   FResMap := TDictionary<UInt16, Int>.Create();
   FNameMap := TDictionary<string, Int>.Create();
   FBuilt := False;
+  FFonts := TFontCollection.Create();
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -461,6 +466,21 @@ begin
   Result := FNls.CautionText();
 end;
 
+function TDocument.FontCount: Int;
+begin
+  Result := FFonts.Count();
+end;
+
+function TDocument.AddFont(const AFaceName: string; AHeight, AWidth,
+  ACodePage: UInt16): Byte;
+begin
+  if not FFonts.Add(AFaceName, AHeight, AWidth, ACodePage, Result) then
+  begin
+    RecordError('Too many fonts');
+    Result := 0;
+  end;
+end;
+
 function TDocument.HasNestedHeading(AElement: TElement): Boolean;
 var
   I: Int;
@@ -685,8 +705,8 @@ begin
   FExtHeader.DbOffset := 0;
   FExtHeader.DbCount := 0;
   FExtHeader.DbSize := 0;
-  FExtHeader.FontOffset := 0;
-  FExtHeader.FontCount := 0;
+  FExtHeader.FontOffset := FFonts.Write(AOut);
+  FExtHeader.FontCount := UInt16(FFonts.Count());
   FExtHeader.CtrlOffset := 0;
   FExtHeader.CtrlSize := 0;
   FHeader.DictOffset := FDict.Write(AOut);
