@@ -20,7 +20,8 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
-  elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index;
+  elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
+  controls;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -45,6 +46,8 @@ type
     FI2List: TList<TI2>;
     FIndexById: TDictionary<string, TI1>;
     FSynonyms: TDictionary<string, TSynonym>;
+    FCtrlDefs: TList<TCtrlDef>;
+    FControls: TControls;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -94,6 +97,9 @@ type
     // Number of index entries (primaries + secondaries) / :icmds.
     function IndexCount: Int;
     function IcmdCount: Int;
+    function ButtonCount: Int;
+    function GroupCount: Int;
+    function CoverGroup: UInt16;
     function CellCount: Int;
     function CellAt(AIndex: Int): TCell;
     // IParseContext implementation.
@@ -146,6 +152,8 @@ begin
   FI2List := TList<TI2>.Create();
   FIndexById := TDictionary<string, TI1>.Create();
   FSynonyms := TDictionary<string, TSynonym>.Create();
+  FCtrlDefs := TList<TCtrlDef>.Create();
+  FControls := TControls.Create();
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -210,6 +218,7 @@ procedure TDocument.ParseString(const ASource: string);
 var
   Tok: TToken;
   Head: TElement;
+  CtrlDef: TCtrlDef;
 begin
   FLexer := TLexer.Create(TStringInput.Create(ASource));
   FPages.Clear();
@@ -225,6 +234,8 @@ begin
   FI2List.Clear();
   FIndexById.Clear();
   FSynonyms.Clear();
+  FCtrlDefs.Clear();
+  FControls := TControls.Create();
 
   // Before :userdoc only comments, .nameit commands and
   // whitespace are allowed.
@@ -266,6 +277,12 @@ begin
       case Tok.TagId of
         utTitle:
           Tok := ParseTitle();
+        utCtrlDef:
+          begin
+            CtrlDef := TCtrlDef.Create(Self, nil, Tok.Line, Tok.Col);
+            FCtrlDefs.Add(CtrlDef);
+            Tok := CtrlDef.Parse(Tok);
+          end;
         utH1, utH2, utH3, utH4, utH5, utH6:
           begin
             Head := THn.Create(Self, nil, Tok.Line, Tok.Col,
@@ -520,6 +537,21 @@ begin
   Result := FIcmdList.Count;
 end;
 
+function TDocument.ButtonCount: Int;
+begin
+  Result := FControls.ButtonCount();
+end;
+
+function TDocument.GroupCount: Int;
+begin
+  Result := FControls.GroupCount();
+end;
+
+function TDocument.CoverGroup: UInt16;
+begin
+  Result := FControls.CoverGroup();
+end;
+
 procedure TDocument.AddIndex(AItem: TElement);
 begin
   FIndexList.Add(TI1(AItem));
@@ -653,6 +685,9 @@ begin
   FResMap.Clear();
   FNameMap.Clear();
   FHeader.Title := FTitle;
+  FControls := TControls.Create();
+  for I := 0 to FCtrlDefs.Count - 1 do
+    FCtrlDefs.Items[I].Build(FControls);
   for I := 0 to FPages.Count - 1 do
   begin
     FPages.Items[I].SetIndex(I);
@@ -941,8 +976,8 @@ begin
   FExtHeader.DbSize := 0;
   FExtHeader.FontOffset := FFonts.Write(AOut);
   FExtHeader.FontCount := UInt16(FFonts.Count());
-  FExtHeader.CtrlOffset := 0;
-  FExtHeader.CtrlSize := 0;
+  FExtHeader.CtrlOffset := FControls.Write(AOut);
+  FExtHeader.CtrlSize := FControls.Length();
   FHeader.DictOffset := FDict.Write(AOut);
   FHeader.DictSize := FDict.Length();
   FHeader.DictCount := UInt16(FDict.Size());

@@ -23,7 +23,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls,
-  util, outbuffer, index;
+  util, outbuffer, index, controls;
 
 type
   TPage = class;
@@ -644,6 +644,35 @@ type
   TFigcap = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
+  end;
+
+  // :ctrldef collects :pbutton/:ctrl definitions before the first
+  // heading; Build resolves them into the controls section.
+  TCtrlDef = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure Build(AControls: TControls);
+  end;
+
+  TPButton = class(TTag)
+  private
+    FId: string;
+    FRes: UInt16;
+    FText: string;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure Build(AControls: TControls);
+  end;
+
+  TCtrl = class(TTag)
+  private
+    FCtrlId: string;
+    FControls: string;
+    FPage: Boolean;
+    FCoverpage: Boolean;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure Build(AControls: TControls);
   end;
 
   // A compiled page: the head element (THn or TFn), its flat element
@@ -4101,6 +4130,245 @@ begin
       Break;
   end;
   Result := Tok;
+end;
+
+
+function IsPredefinedButton(const AId: string): Boolean;
+begin
+  Result := (AId = 'ESC') or (AId = 'SEARCH') or (AId = 'PRINT') or
+            (AId = 'INDEX') or (AId = 'CONTENTS') or (AId = 'BACK') or
+            (AId = 'FORWARD');
+end;
+
+function PredefinedButtonIndex(const AId: string): Int;
+begin
+  if AId = 'ESC' then
+    Result := 0
+  else if AId = 'SEARCH' then
+    Result := 1
+  else if AId = 'PRINT' then
+    Result := 2
+  else if AId = 'INDEX' then
+    Result := 3
+  else if AId = 'CONTENTS' then
+    Result := 4
+  else if AId = 'BACK' then
+    Result := 5
+  else
+    Result := 6;
+end;
+
+function TCtrlDef.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Child: TElement;
+begin
+  Tok := SkipAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if Tok.Kind = ttWhitespace then
+      Tok := FContext.NextToken()
+    else if Tok.Kind = ttCommand then
+    begin
+      if Tok.CmdId <> cmdComment then
+        FContext.RecordError('Command not allowed in :ctrldef at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utECtrlDef) then
+    begin
+      SkipAttributes();
+      Exit(FContext.NextToken());
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utPButton) then
+    begin
+      Child := TPButton.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utCtrl) then
+    begin
+      Child := TCtrl.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else
+    begin
+      FContext.RecordError('Tag not allowed in :ctrldef at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := Tok;
+end;
+
+procedure TCtrlDef.Build(AControls: TControls);
+var
+  I: Int;
+begin
+  for I := 0 to ChildCount() - 1 do
+  begin
+    if ChildAt(I) is TPButton then
+      TPButton(ChildAt(I)).Build(AControls)
+    else if ChildAt(I) is TCtrl then
+      TCtrl(ChildAt(I)).Build(AControls);
+  end;
+end;
+
+function TPButton.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+begin
+  FId := '';
+  FRes := 0;
+  FText := '';
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'id' then
+      begin
+        FId := StrUpper(Value);
+        if IsPredefinedButton(FId) then
+          FContext.RecordError('Duplicate button id ' + FId +
+            ' at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'res' then
+      begin
+        if ParseUInt(Value, Number) then
+          FRes := UInt16(Number)
+        else
+          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'text' then
+        FText := Value
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+procedure TPButton.Build(AControls: TControls);
+begin
+  if not IsPredefinedButton(FId) then
+    AControls.AddButton(TControlButton.Create(FId, FRes, FText));
+end;
+
+function TCtrl.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+begin
+  FCtrlId := '';
+  FControls := '';
+  FPage := False;
+  FCoverpage := False;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'ctrlid' then
+        FCtrlId := StrUpper(Value)
+      else if Key = 'controls' then
+        FControls := StrUpper(Value)
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'page' then
+        FPage := True
+      else if Tok.Text = 'coverpage' then
+        FCoverpage := True
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+procedure TCtrl.Build(AControls: TControls);
+var
+  Grp: TControlGroup;
+  Start: Int;
+  Sep: Int;
+  Name: string;
+  Btn: TControlButton;
+begin
+  if AControls.GetGroupById(FCtrlId) <> nil then
+  begin
+    FContext.RecordError('Duplicate control group id ' + FCtrlId);
+    Exit;
+  end;
+  if FControls = '' then
+    Exit;
+  Grp := TControlGroup.Create(FCtrlId);
+  Start := 0;
+  while Start < Length(FControls) do
+  begin
+    Sep := Pos(' ', Copy(FControls, Start, Length(FControls) - Start));
+    if Sep < 0 then
+    begin
+      Name := Copy(FControls, Start, Length(FControls) - Start);
+      Start := Length(FControls);
+    end
+    else
+    begin
+      Name := Copy(FControls, Start, Sep);
+      Start := Start + Sep + 1;
+    end;
+    if Name = '' then
+      Continue;
+    Btn := AControls.GetButtonById(Name);
+    if Btn <> nil then
+      Grp.AddButtonIndex(Btn.Index())
+    else if IsPredefinedButton(Name) then
+      Grp.AddButtonIndex(UInt16(PredefinedButtonIndex(Name)))
+    else
+      FContext.RecordError('Unknown button ' + Name);
+  end;
+  AControls.AddGroup(Grp);
+  if FCoverpage then
+    AControls.SetCover(UInt16(Grp.Index() + 1));
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);
