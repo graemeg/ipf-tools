@@ -37,6 +37,9 @@ type
     procedure AddToDict(const AText: string);
     // Look up a .nameit expansion by entity key, e.g. '&FOO.'.
     function NameitLookup(const AKey: string; var AExpansion: string): Boolean;
+    // Push a .nameit expansion onto the input stack so the lexer
+    // re-parses it in place (TableCol::parse in the C++).
+    procedure PushExpansion(const AExpansion: string);
     // Resolve an entity key via the NLS table; False when unknown.
     function EntityChar(const AKey: string; var AChar: string): Boolean;
     // Deepest heading level that starts a new page (default 3).
@@ -6404,7 +6407,8 @@ end;
 // Gathers a compound word (word/entity runs) starting from ATok,
 // which is the first token after the initial word/entity. Punct
 // entities set ANextIsPunct and stop the run, leaving ATok on the
-// entity token. Nameit expansions are deferred.
+// entity token. Nameit expansions are pushed onto the input
+// stack and re-parsed in place.
 function TTableCol.GatherCompound(ATok: TToken; var AText: string;
   var ANextIsPunct: Boolean): TToken;
 var
@@ -6420,9 +6424,9 @@ begin
     end
     else if FContext.NameitLookup(ATok.Text, Ch) then
     begin
-      FContext.RecordError('Nameit expansion in table cell at line ' +
-        IntToStr(ATok.Line));
-      Break;
+      // Re-parse the expansion in place, as in TableCol::parse.
+      FContext.PushExpansion(Ch);
+      ATok := FContext.NextToken();
     end
     else if not FContext.EntityChar(ATok.Text, Ch) then
     begin
@@ -6524,8 +6528,7 @@ begin
     begin
       if FContext.NameitLookup(Tok.Text, Ch) then
       begin
-        FContext.RecordError('Nameit expansion in table cell at line ' +
-          IntToStr(Tok.Line));
+        FContext.PushExpansion(Ch);
         Tok := FContext.NextToken();
         Continue;
       end;

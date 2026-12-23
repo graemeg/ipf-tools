@@ -11,11 +11,16 @@ type
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
     function CountByte(const ACell: TCell; AValue: Int): Int;
+    // Text of the first TTextWord in ARowData that is not all
+    // blanks (whitespace/padding words are stored as TTextWord).
+    function FirstWordText(const ARowData: TList<TElement>): string;
   published
     procedure TestTableParsesRowsAndCols;
     procedure TestTableEncodesMonospacedBounds;
     procedure TestTableCellWrapsToTwoLines;
     procedure TestTableNoFrameNoRulesHasNoBorders;
+    procedure TestTableCellNameitExpansion;
+    procedure TestTableCellNameitInCompound;
   end;
 
 implementation
@@ -30,6 +35,21 @@ end;
 function TTestTable.CellByte(const ACell: TCell; AIndex: Int): Int;
 begin
   Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+function TTestTable.FirstWordText(const ARowData: TList<TElement>): string;
+var
+  I: Int;
+  T: string;
+begin
+  Result := '';
+  for I := 0 to ARowData.Count - 1 do
+    if ARowData.Items[I] is TTextWord then
+    begin
+      T := (ARowData.Items[I] as TTextWord).Text;
+      if Trim(T) <> '' then
+        Exit(T);
+    end;
 end;
 
 function TTestTable.CountByte(const ACell: TCell; AValue: Int): Int;
@@ -112,6 +132,54 @@ begin
   // LINE_BREAK ($FD) appears once per physical line plus once
   // for the top and bottom borders: 2 lines + 2 borders = 4.
   AssertEquals(4, CountByte(C, $FD));
+end;
+
+procedure TTestTable.TestTableCellNameitExpansion;
+var
+  D: TDocument;
+  Table: TTable;
+  Col: TTableCol;
+  RowData: TList<TElement>;
+begin
+  D := ParseBuilt('.nameit symbol=WORD text=Hello.' + #10 +
+    ':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':table cols="10 10".' + #10 +
+    ':row.' + #10 +
+    ':c. &WORD.' + #10 +
+    ':c. Plain' + #10 +
+    ':etable.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Table := D.PageAt(0).Head.ChildAt(0) as TTable;
+  Col := Table.RowAt(0).ColumnAt(0);
+  RowData := Col.RowData(0);
+  // RowData also holds whitespace, punctuation and padding words;
+  // the first non-blank word is the expansion.
+  AssertEquals('Hello', FirstWordText(RowData));
+end;
+
+procedure TTestTable.TestTableCellNameitInCompound;
+var
+  D: TDocument;
+  Table: TTable;
+  Col: TTableCol;
+  RowData: TList<TElement>;
+begin
+  D := ParseBuilt('.nameit symbol=WORD text=Hello.' + #10 +
+    ':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':table cols="12 12".' + #10 +
+    ':row.' + #10 +
+    ':c. pre&WORD.' + #10 +
+    ':c. Plain' + #10 +
+    ':etable.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Table := D.PageAt(0).Head.ChildAt(0) as TTable;
+  Col := Table.RowAt(0).ColumnAt(0);
+  RowData := Col.RowData(0);
+  AssertEquals('preHello', FirstWordText(RowData));
 end;
 
 procedure TTestTable.TestTableNoFrameNoRulesHasNoBorders;
