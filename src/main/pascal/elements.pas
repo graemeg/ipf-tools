@@ -80,6 +80,12 @@ type
     procedure AddI2(AItem: TElement);
     procedure RegisterIndexId(const AKey: string; AItem: TElement);
     procedure AddSynonym(const AKey: string; AWords: TList<string>);
+    // :hpN/:ehpN level stack (milestone 29, Hpn::_levelStack):
+    // peek the enclosing level (0 when empty), push a new one,
+    // or pop the top and return the new enclosing level.
+    function HpnPeek: Int;
+    procedure HpnPush(ALevel: Int);
+    function HpnPop: Int;
     // Register an :artwork bitmap name for conversion in Build
     // (milestone 28), mirroring Document::addBitmap.
     procedure AddBitmap(const AName: string);
@@ -182,6 +188,9 @@ type
   THpn = class(TTag)
   private
     FLevel: Int;
+    FPreviousLevel: Int;
+    procedure AddLevelEscape(ACell: TCell; ALevel: Int; AValue: Int);
+    function LevelValue(ALevel: Int): Int;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; ALevel: Int);
@@ -193,6 +202,9 @@ type
   TEHpn = class(TTag)
   private
     FLevel: Int;
+    FPreviousLevel: Int;
+    procedure AddLevelEscape(ACell: TCell; ALevel: Int; AValue: Int);
+    function LevelValue(ALevel: Int): Int;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; ALevel: Int);
@@ -1408,6 +1420,11 @@ constructor THpn.Create(AContext: IParseContext; AParent: TElement;
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FLevel := ALevel;
+  FPreviousLevel := FContext.HpnPeek();
+  if FPreviousLevel <> 0 then
+    FContext.RecordError('Nested :hp' + IntToStr(ALevel) +
+      ' at line ' + IntToStr(ALine));
+  FContext.HpnPush(ALevel);
 end;
 
 function THpn.Level: Int;
@@ -1420,28 +1437,35 @@ begin
   Result := ParseAttributes();
 end;
 
-procedure THpn.BuildText(ACell: TCell);
+procedure THpn.AddLevelEscape(ACell: TCell; ALevel: Int; AValue: Int);
 begin
-  // Nested-level kill-back is deferred; only the opening escape
-  // is emitted (Hpn::buildText).
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
-  if (FLevel <> 4) and (FLevel < 8) then
-  begin
-    ACell.AddByte(4);
-    if FLevel < 4 then
-      ACell.AddByte(Byte(FLevel))
-    else
-      ACell.AddByte(Byte(FLevel - 1));
-  end
+  if (ALevel <> 4) and (ALevel < 8) then
+    ACell.AddByte(4)
   else
-  begin
     ACell.AddByte($0D);
-    if FLevel = 4 then
-      ACell.AddByte(1)
-    else
-      ACell.AddByte(Byte(FLevel - 6));
-  end;
+  ACell.AddByte(Byte(AValue));
+end;
+
+function THpn.LevelValue(ALevel: Int): Int;
+begin
+  if ALevel < 4 then
+    Result := ALevel
+  else if ALevel = 4 then
+    Result := 1
+  else if ALevel < 8 then
+    Result := ALevel - 1
+  else
+    Result := ALevel - 6;
+end;
+
+procedure THpn.BuildText(ACell: TCell);
+begin
+  // Kill the enclosing level first when nested (Hpn::buildText).
+  if FPreviousLevel <> 0 then
+    AddLevelEscape(ACell, FPreviousLevel, 0);
+  AddLevelEscape(ACell, FLevel, LevelValue(FLevel));
 end;
 
 constructor TEHpn.Create(AContext: IParseContext; AParent: TElement;
@@ -1449,6 +1473,14 @@ constructor TEHpn.Create(AContext: IParseContext; AParent: TElement;
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FLevel := ALevel;
+  if FContext.HpnPeek() <> ALevel then
+    FContext.RecordError('Mismatched :ehp' + IntToStr(ALevel) +
+      ' at line ' + IntToStr(ALine));
+  FContext.HpnPop();
+  FPreviousLevel := FContext.HpnPeek();
+  if FPreviousLevel <> 0 then
+    FContext.RecordError('Unclosed highlight level at line ' +
+      IntToStr(ALine));
 end;
 
 function TEHpn.Level: Int;
@@ -1461,17 +1493,35 @@ begin
   Result := ParseAttributes();
 end;
 
-procedure TEHpn.BuildText(ACell: TCell);
+procedure TEHpn.AddLevelEscape(ACell: TCell; ALevel: Int; AValue: Int);
 begin
-  // Restores the default style/color only; re-opening an enclosing
-  // level is deferred with the level stack.
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
-  if (FLevel <> 4) and (FLevel < 8) then
+  if (ALevel <> 4) and (ALevel < 8) then
     ACell.AddByte(4)
   else
     ACell.AddByte($0D);
-  ACell.AddByte(0);
+  ACell.AddByte(Byte(AValue));
+end;
+
+function TEHpn.LevelValue(ALevel: Int): Int;
+begin
+  if ALevel < 4 then
+    Result := ALevel
+  else if ALevel = 4 then
+    Result := 1
+  else if ALevel < 8 then
+    Result := ALevel - 1
+  else
+    Result := ALevel - 6;
+end;
+
+procedure TEHpn.BuildText(ACell: TCell);
+begin
+  // Reset this level, then re-open the enclosing one (EHpn::buildText).
+  AddLevelEscape(ACell, FLevel, 0);
+  if FPreviousLevel <> 0 then
+    AddLevelEscape(ACell, FPreviousLevel, LevelValue(FPreviousLevel));
 end;
 
 function TLink.ParseAttributes: TToken;

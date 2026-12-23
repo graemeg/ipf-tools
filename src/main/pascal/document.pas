@@ -58,6 +58,8 @@ type
     FImbedPaths: TList<string>;
     // :artwork search prefixes, same format, from IPFCARTWORK.
     FArtworkPaths: TList<string>;
+    // :hpN/:ehpN nesting stack (Hpn::_levelStack in the C++).
+    FLevelStack: TList<Int>;
     // Registered :artwork names, sorted (std::map order in the
     // C++ original); FBitmapOffsets maps each to its offset
     // within FBitmapBlob, FBitmapBlob holding the converted
@@ -151,6 +153,9 @@ type
     function AddExtFile(const AName: string): Boolean;
     function ExtFileIndex(const AName: string): Byte;
     function TocIndexByRes(ARes: UInt16): Int;
+    function HpnPeek: Int;
+    procedure HpnPush(ALevel: Int);
+    function HpnPop: Int;
     procedure AddBitmap(const AName: string);
     function BitmapOffset(const AName: string): UInt32;
     procedure PushImbed(const AFileName: string);
@@ -212,6 +217,7 @@ begin
   RebuildImbedPaths(GetEnvironmentVariable('IPFCIMBED'));
   FArtworkPaths := TList<string>.Create();
   RebuildArtworkPaths(GetEnvironmentVariable('IPFCARTWORK'));
+  FLevelStack := TList<Int>.Create();
   FBitmapNames := TList<string>.Create();
   FBitmapOffsets := TDictionary<string, UInt32>.Create();
   FBitmapBlob := '';
@@ -616,6 +622,26 @@ end;
 procedure TDocument.SetSearchable(AValue: Boolean);
 begin
   FSearchable := AValue;
+end;
+
+function TDocument.HpnPeek: Int;
+begin
+  if FLevelStack.Count = 0 then
+    Result := 0
+  else
+    Result := FLevelStack.Items[FLevelStack.Count - 1];
+end;
+
+procedure TDocument.HpnPush(ALevel: Int);
+begin
+  FLevelStack.Add(ALevel);
+end;
+
+function TDocument.HpnPop: Int;
+begin
+  if FLevelStack.Count > 0 then
+    FLevelStack.Delete(FLevelStack.Count - 1);
+  Result := HpnPeek();
 end;
 
 procedure TDocument.AddBitmap(const AName: string);
