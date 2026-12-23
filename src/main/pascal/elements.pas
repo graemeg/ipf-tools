@@ -700,6 +700,37 @@ type
 
   // :cgraphic / :ecgraphic: monospaced graphic block. Begin
   // emits ESC 02 0B, end emits ESC 02 0C.
+  // :acviewport: embedded object viewport. Position/size
+  // types mirror ExtTocEntry::Position (0 char, 1 percent,
+  // 2 pixel, 3 points, 4 dynamic).
+  TAcViewport = class(TTag)
+  private
+    FObjectId: UInt16;
+    FObjectName: string;
+    FDll: string;
+    FObjectInfo: string;
+    FDoOrigin: Boolean;
+    FDoSize: Boolean;
+    FXPosType: Int;
+    FYPosType: Int;
+    FXPos: UInt16;
+    FYPos: UInt16;
+    FWidthType: Int;
+    FHeightType: Int;
+    FWidth: UInt16;
+    FHeight: UInt16;
+    function ParseAttributes: TToken; override;
+    function ParseUnitValue(const AValue: string; var ANumber: UInt32;
+      var AType: Int): Boolean;
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+    function ObjectId: UInt16;
+    function ObjectName: string;
+    function Dll: string;
+    function ObjectInfo: string;
+  end;
+
   TCGraphic = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
@@ -1935,6 +1966,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utACViewport:
+        begin
+          Child := TAcViewport.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utECGraphic:
         begin
           Child := TECGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -2202,6 +2239,12 @@ begin
         utCGraphic:
           begin
             Child := TCGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utACViewport:
+          begin
+            Child := TAcViewport.Create(FContext, Self, Tok.Line, Tok.Col);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3978,6 +4021,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utACViewport:
+        begin
+          Child := TAcViewport.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utECGraphic:
         begin
           Child := TECGraphic.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -4822,6 +4871,289 @@ begin
   AppendChild(TEndLink.Create(FContext, Self, FLine, FCol));
 end;
 
+
+
+function TAcViewport.ParseUnitValue(const AValue: string;
+  var ANumber: UInt32; var AType: Int): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  ANumber := 0;
+  AType := 0;
+  I := 0;
+  while (I < Length(AValue)) and (OrdAt(AValue, I) >= Ord('0')) and
+        (OrdAt(AValue, I) <= Ord('9')) do
+  begin
+    ANumber := ANumber * 10 + UInt32(OrdAt(AValue, I) - Ord('0'));
+    Inc(I);
+  end;
+  if (I = 0) or (I <> Length(AValue) - 1) then
+    Exit;
+  case OrdAt(AValue, I) of
+    Ord('c'): AType := 0;
+    Ord('%'): AType := 1;
+    Ord('x'): AType := 2;
+    Ord('p'): AType := 3;
+  else
+    Exit;
+  end;
+  Result := True;
+end;
+
+function TAcViewport.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Number: UInt32;
+  ValueType: Int;
+  XOrg: Boolean;
+  YOrg: Boolean;
+  DX: Boolean;
+  DY: Boolean;
+begin
+  FObjectId := 0;
+  FObjectName := '';
+  FDll := '';
+  FObjectInfo := '';
+  FDoOrigin := False;
+  FDoSize := False;
+  FXPosType := 0;
+  FYPosType := 0;
+  FXPos := 0;
+  FYPos := 0;
+  FWidthType := 0;
+  FHeightType := 0;
+  FWidth := 0;
+  FHeight := 0;
+  XOrg := False;
+  YOrg := False;
+  DX := False;
+  DY := False;
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'dll' then
+        FDll := Value
+      else if Key = 'objectname' then
+        FObjectName := Value
+      else if Key = 'objectinfo' then
+        FObjectInfo := Value
+      else if Key = 'objectid' then
+      begin
+        if ParseUInt(Value, Number) then
+          FObjectId := UInt16(Number)
+        else
+          FContext.RecordError('Bad objectid value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpx' then
+      begin
+        FDoOrigin := True;
+        XOrg := True;
+        if Value = 'left' then
+        begin
+          FXPosType := 4;
+          FXPos := 1;
+        end
+        else if Value = 'center' then
+        begin
+          FXPosType := 4;
+          FXPos := 16;
+        end
+        else if Value = 'right' then
+        begin
+          FXPosType := 4;
+          FXPos := 2;
+        end
+        else if (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FXPos := UInt16(Number);
+          FXPosType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line));
+        if DX and (FXPosType = 4) and (FWidthType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpy' then
+      begin
+        FDoOrigin := True;
+        YOrg := True;
+        if Value = 'top' then
+        begin
+          FYPosType := 4;
+          FYPos := 4;
+        end
+        else if Value = 'center' then
+        begin
+          FYPosType := 4;
+          FYPos := 16;
+        end
+        else if Value = 'bottom' then
+        begin
+          FYPosType := 4;
+          FYPos := 8;
+        end
+        else if (Value = 'left') or (Value = 'right') then
+          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FYPos := UInt16(Number);
+          FYPosType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line));
+        if DY and (FYPosType = 4) and (FHeightType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpcx' then
+      begin
+        FDoSize := True;
+        DX := True;
+        if (Value = 'left') or (Value = 'center') or (Value = 'right') or
+           (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FWidth := UInt16(Number);
+          FWidthType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line));
+        if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpcy' then
+      begin
+        FDoSize := True;
+        DY := True;
+        if (Value = 'left') or (Value = 'center') or (Value = 'right') or
+           (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FHeight := UInt16(Number);
+          FHeightType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line));
+        if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
+function TAcViewport.Parse(ATok: TToken): TToken;
+begin
+  Result := ParseAttributes();
+  if FObjectId = 0 then
+    FContext.RecordError('objectid not specified at line ' +
+      IntToStr(FLine));
+  if FObjectName = '' then
+    FContext.RecordError('objectname not specified at line ' +
+      IntToStr(FLine));
+end;
+
+procedure TAcViewport.BuildText(ACell: TCell);
+var
+  Start: Int;
+  DataSize: Int;
+begin
+  if (FObjectId = 0) or (FObjectName = '') then
+    Exit;
+  DataSize := 3 + Length(FObjectName) + Length(FDll) + Length(FObjectInfo);
+  Start := Length(ACell.EncodedText);
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte($21);
+  ACell.AddByte(0);
+  ACell.AddByte(Byte(DataSize));
+  ACell.AddWord(FObjectId);
+  ACell.AddByte(Byte(Length(FObjectName) + 1));
+  if FObjectName <> '' then
+    ACell.AddText(FObjectName);
+  ACell.AddByte(Byte(Length(FDll) + 1));
+  if FDll <> '' then
+    ACell.AddText(FDll);
+  ACell.AddByte(Byte(Length(FObjectInfo) + 1));
+  if FObjectInfo <> '' then
+    ACell.AddText(FObjectInfo);
+  if FDoOrigin or FDoSize then
+  begin
+    if FDoOrigin then
+      ACell.AddByte($C3)
+    else
+      ACell.AddByte($C2);
+    ACell.AddByte(0);
+    if FDoOrigin then
+    begin
+      ACell.AddByte(Byte(((FXPosType and $0F) shl 4) or (FYPosType and $0F)));
+      ACell.AddWord(FXPos);
+      ACell.AddWord(FYPos);
+    end;
+    if FDoSize then
+    begin
+      ACell.AddByte(Byte(((FHeightType and $0F) shl 4) or
+        (FWidthType and $0F)));
+      ACell.AddWord(FWidth);
+      ACell.AddWord(FHeight);
+    end;
+  end;
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+end;
+
+function TAcViewport.ObjectId: UInt16;
+begin
+  Result := FObjectId;
+end;
+
+function TAcViewport.ObjectName: string;
+begin
+  Result := FObjectName;
+end;
+
+function TAcViewport.Dll: string;
+begin
+  Result := FDll;
+end;
+
+function TAcViewport.ObjectInfo: string;
+begin
+  Result := FObjectInfo;
+end;
 
 function TCGraphic.Parse(ATok: TToken): TToken;
 var
