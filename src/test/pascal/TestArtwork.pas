@@ -24,6 +24,8 @@ type
     procedure TestArtworkWritesImageBlob;
     procedure TestArtworkSearchesArtworkPaths;
     procedure TestArtworkMissingFileRecordsError;
+    procedure TestArtworkLinkFileProvidesArtlink;
+    procedure TestArtworkMissingLinkFileRecordsError;
   end;
 
 implementation
@@ -240,6 +242,54 @@ begin
   D.Build();
   AssertEquals(0, D.ErrorCount());
   AssertEquals(0, Int(D.BitmapOffset('wipfc-test-search.bmp')));
+end;
+
+procedure TTestArtwork.TestArtworkLinkFileProvidesArtlink;
+var
+  D: TDocument;
+  C: TCell;
+  I: Int;
+  Found: Boolean;
+begin
+  WriteBinaryFile('wipfc-test-links.txt',
+    ':artlink.' + #10 +
+    ':link refid=target.' + #10 +
+    ':eartlink.' + #10);
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 id=target. Target' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp" linkfile="wipfc-test-links.txt".' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(1);
+  // The :artlink from the link file makes the artwork a
+  // hypergraphic: ESC, size 8, 0x0F, 0x00, flags, dword offset.
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(8, CellByte(C, 1));
+  AssertEquals($0F, CellByte(C, 2));
+  AssertEquals(0, CellByte(C, 3));
+  // The :link from the link file must also be encoded: ESC, size
+  // 4, 0x04 (full bitmap), tocIndex word 0.
+  Found := False;
+  for I := 0 to C.TextCount() - 4 do
+    if (CellByte(C, I) = $FF) and (CellByte(C, I + 1) = 4) and
+       (CellByte(C, I + 2) = 4) and (CellByte(C, I + 3) = 0) then
+      Found := True;
+  AssertTrue(Found);
+end;
+
+procedure TTestArtwork.TestArtworkMissingLinkFileRecordsError;
+var
+  D: TDocument;
+begin
+  WritePic('wipfc-test-pic.bmp');
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp" linkfile="wipfc-test-no-links.txt".' + #10 +
+    ':euserdoc.' + #10);
+  D.Build();
+  AssertTrue(D.ErrorCount() > 0);
 end;
 
 procedure TTestArtwork.TestArtworkMissingFileRecordsError;

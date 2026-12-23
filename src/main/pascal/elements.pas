@@ -96,6 +96,10 @@ type
     // error (and parses on without it) when the file cannot be
     // opened.
     procedure PushImbed(const AFileName: string);
+    // Push an :artwork linkfile onto the input stack, by bare
+    // name (no search paths, as in pushFileInput); records an
+    // error and parses on when the file cannot be opened.
+    procedure PushLinkFile(const AFileName: string);
   end;
 
   TElement = class(TObject, IBuildable)
@@ -776,6 +780,7 @@ type
   TArtwork = class(TTag)
   private
     FName: string;
+    FLinkFile: string;
     FFlags: Byte;
     FHypergraphic: Boolean;
     function ParseAttributes: TToken; override;
@@ -5302,6 +5307,7 @@ var
   Value: string;
 begin
   FName := '';
+  FLinkFile := '';
   FFlags := 0;
   FHypergraphic := False;
   Tok := FContext.NextToken();
@@ -5325,9 +5331,10 @@ begin
           FContext.RecordError('Bad align value at line ' + IntToStr(Tok.Line));
       end
       else if Key = 'linkfile' then
-        // Pushing the link file on the input stack is deferred;
-        // the artwork is still a hypergraphic.
-        FHypergraphic := True
+      begin
+        FLinkFile := Value;
+        FHypergraphic := True;
+      end
       else
         FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
           IntToStr(Tok.Line));
@@ -5368,6 +5375,8 @@ begin
       IntToStr(FLine))
   else
     FContext.AddBitmap(FName);
+  if FLinkFile <> '' then
+    FContext.PushLinkFile(FLinkFile);
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
   begin

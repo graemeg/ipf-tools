@@ -159,6 +159,7 @@ type
     procedure AddBitmap(const AName: string);
     function BitmapOffset(const AName: string): UInt32;
     procedure PushImbed(const AFileName: string);
+    procedure PushLinkFile(const AFileName: string);
     // Replaces the .im search paths with the ':'/';' separated
     // list in AEnvValue (the IPFCIMBED format).
     procedure SetImbedSearchPaths(const AEnvValue: string);
@@ -742,6 +743,17 @@ begin
     end;
   end;
   RecordError('Cannot open imbedded file ' + AFileName + ': ' + LastError);
+end;
+
+procedure TDocument.PushLinkFile(const AFileName: string);
+begin
+  try
+    FLexer.PushInput(TFileInput.Create(AFileName));
+  except
+    on E: Exception do
+      RecordError('Cannot open link file ' + AFileName + ': ' +
+        E.Message);
+  end;
 end;
 
 function TDocument.TocIndexByRes(ARes: UInt16): Int;
