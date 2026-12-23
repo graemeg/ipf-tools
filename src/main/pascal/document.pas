@@ -51,6 +51,11 @@ type
     FControls: TControls;
     FStrings: TStringTable;
     FGNames: TGNames;
+    // .im search prefixes, separator-terminated, '' (bare name)
+    // first; built from IPFCIMBED in Create, mirroring
+    // Document's _ipfcimbed_paths.
+    FImbedPaths: TList<string>;
+    procedure RebuildImbedPaths(const AEnvValue: string);
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -118,6 +123,9 @@ type
     function TocIndexByRes(ARes: UInt16): Int;
     function BitmapOffset(const AName: string): UInt32;
     procedure PushImbed(const AFileName: string);
+    // Replaces the .im search paths with the ':'/';' separated
+    // list in AEnvValue (the IPFCIMBED format).
+    procedure SetImbedSearchPaths(const AEnvValue: string);
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
@@ -163,6 +171,42 @@ begin
   FControls := TControls.Create();
   FStrings := TStringTable.Create();
   FGNames := TGNames.Create();
+  FImbedPaths := TList<string>.Create();
+  RebuildImbedPaths(GetEnvironmentVariable('IPFCIMBED'));
+end;
+
+procedure TDocument.RebuildImbedPaths(const AEnvValue: string);
+var
+  Start: Int;
+  Sep: Int;
+  Piece: string;
+begin
+  FImbedPaths.Clear();
+  FImbedPaths.Add('');
+  Start := 0;
+  while Start <= Length(AEnvValue) do
+  begin
+    Sep := Start;
+    while (Sep < Length(AEnvValue)) and
+          (OrdAt(AEnvValue, Sep) <> Ord(':')) and
+          (OrdAt(AEnvValue, Sep) <> Ord(';')) do
+      Inc(Sep);
+    Piece := Copy(AEnvValue, Start, Sep - Start);
+    if Piece <> '' then
+    begin
+      if OrdAt(Piece, Length(Piece) - 1) <> OrdAt(DirectorySeparator, 0) then
+        Piece := Piece + DirectorySeparator;
+      FImbedPaths.Add(Piece);
+    end;
+    if Sep >= Length(AEnvValue) then
+      Break;
+    Start := Sep + 1;
+  end;
+end;
+
+procedure TDocument.SetImbedSearchPaths(const AEnvValue: string);
+begin
+  RebuildImbedPaths(AEnvValue);
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -504,18 +548,26 @@ begin
 end;
 
 procedure TDocument.PushImbed(const AFileName: string);
+var
+  I: Int;
+  LastError: string;
 begin
   // The C++ original searches IPFCIMBED paths and throws a fatal
-  // error when the file cannot be opened; this port reads the file
-  // as named (relative to the working directory) and records a
+  // error when no path yields the file; this port records a
   // recoverable error instead, so parsing of the main file resumes.
-  try
-    FLexer.PushInput(TFileInput.Create(AFileName));
-  except
-    on E: Exception do
-      RecordError('Cannot open imbedded file ' + AFileName + ': ' +
-        E.Message);
+  LastError := '';
+  for I := 0 to FImbedPaths.Count - 1 do
+  begin
+    try
+      FLexer.PushInput(TFileInput.Create(FImbedPaths.Items[I] +
+        AFileName));
+      Exit;
+    except
+      on E: Exception do
+        LastError := E.Message;
+    end;
   end;
+  RecordError('Cannot open imbedded file ' + AFileName + ': ' + LastError);
 end;
 
 function TDocument.TocIndexByRes(ARes: UInt16): Int;

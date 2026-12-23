@@ -15,6 +15,8 @@ type
     procedure TestImbedMissingFileErrors;
     procedure TestImbedNested;
     procedure TestImbedInsideParagraph;
+    procedure TestImbedSearchesImbedPaths;
+    procedure TestImbedSearchPathsFallThrough;
   end;
 
 implementation
@@ -98,6 +100,42 @@ begin
   AssertTrue(D.Dict().FindWord('Before') <> nil);
   AssertTrue(D.Dict().FindWord('imbedded') <> nil);
   AssertTrue(D.Dict().FindWord('After') <> nil);
+end;
+
+procedure TTestImbed.TestImbedSearchesImbedPaths;
+var
+  D: TDocument;
+begin
+  ForceDirectories('wipfc-test-imbed-dir');
+  WriteTextFile('wipfc-test-imbed-dir' + DirectorySeparator +
+    'wipfc-test-searchpath.ipf', ':h1. From Search Path' + #10);
+  D := TDocument.Create();
+  D.SetImbedSearchPaths('wipfc-test-imbed-dir');
+  D.ParseString(':userdoc.' + #10 +
+    '.im wipfc-test-searchpath.ipf' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(1, D.PageCount());
+  AssertEquals('From Search Path', (D.PageAt(0).Head as THn).TitleText());
+end;
+
+procedure TTestImbed.TestImbedSearchPathsFallThrough;
+var
+  D: TDocument;
+begin
+  ForceDirectories('wipfc-test-imbed-empty');
+  ForceDirectories('wipfc-test-imbed-dir');
+  WriteTextFile('wipfc-test-imbed-dir' + DirectorySeparator +
+    'wipfc-test-searchpath.ipf', ':h1. Second Path' + #10);
+  D := TDocument.Create();
+  // ':' separator, first entry has no such file, second does.
+  D.SetImbedSearchPaths('wipfc-test-imbed-empty:wipfc-test-imbed-dir');
+  D.ParseString(':userdoc.' + #10 +
+    '.im wipfc-test-searchpath.ipf' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(1, D.PageCount());
+  AssertEquals('Second Path', (D.PageAt(0).Head as THn).TitleText());
 end;
 
 procedure TTestImbed.TestImbedMissingFileErrors;
