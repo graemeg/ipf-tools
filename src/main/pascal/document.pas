@@ -21,7 +21,7 @@ interface
 uses
   SysUtils, Generics.Collections, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls, strings;
+  controls, strings, gnames;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -50,6 +50,7 @@ type
     FDocProfs: TList<TDocProf>;
     FControls: TControls;
     FStrings: TStringTable;
+    FGNames: TGNames;
     // Consumes attribute/flag tokens up to and including ttTagEnd
     // for a tag whose opening token has already been consumed.
     // Returns the next token. Attributes are not interpreted.
@@ -99,6 +100,7 @@ type
     // Number of index entries (primaries + secondaries) / :icmds.
     function IndexCount: Int;
     function IcmdCount: Int;
+    function GNameCount: Int;
     function ButtonCount: Int;
     function GroupCount: Int;
     function CoverGroup: UInt16;
@@ -158,6 +160,7 @@ begin
   FDocProfs := TList<TDocProf>.Create();
   FControls := TControls.Create();
   FStrings := TStringTable.Create();
+  FGNames := TGNames.Create();
 end;
 
 function TDocument.SkipTagAttributes: TToken;
@@ -243,6 +246,7 @@ begin
   FDocProfs.Clear();
   FControls := TControls.Create();
   FStrings := TStringTable.Create();
+  FGNames := TGNames.Create();
 
   // Before :userdoc only comments, .nameit commands and
   // whitespace are allowed.
@@ -551,6 +555,11 @@ begin
   Result := FIcmdList.Count;
 end;
 
+function TDocument.GNameCount: Int;
+begin
+  Result := FGNames.Count();
+end;
+
 function TDocument.ButtonCount: Int;
 begin
   Result := FControls.ButtonCount();
@@ -680,6 +689,13 @@ begin
     end;
     RegisterNameOrId(Hn.Id(), APageIndex);
     RegisterNameOrId(Hn.Name(), APageIndex);
+    if Hn.IsGlobal() then
+    begin
+      if (Hn.Id() <> '') and not FGNames.Add(Hn.Id(), APageIndex) then
+        RecordError('Duplicate global id ' + Hn.Id());
+      if (Hn.Name() <> '') and not FGNames.Add(Hn.Name(), APageIndex) then
+        RecordError('Duplicate global name ' + Hn.Name());
+    end;
   end
   else if APage.Head is TFn then
   begin
@@ -698,6 +714,7 @@ begin
   FCells.Clear();
   FResMap.Clear();
   FNameMap.Clear();
+  FGNames := TGNames.Create();
   FHeader.Title := FTitle;
   FControls := TControls.Create();
   FStrings := TStringTable.Create();
@@ -972,10 +989,8 @@ begin
   FHeader.PanelOffset := WriteResMap(AOut);
   FHeader.NameCount := UInt16(FNameMap.Count);
   FHeader.NameOffset := WriteNameMap(AOut);
-  // Global names (gnames), images, synonyms, index and icmd are
-  // deferred: their sections stay empty, as in Document::write.
-  FExtHeader.GNameOffset := 0;
-  FExtHeader.GNameCount := 0;
+  FExtHeader.GNameOffset := FGNames.Write(AOut, FDict);
+  FExtHeader.GNameCount := UInt16(FGNames.Count());
   FHeader.ImageOffset := 0;
   FHeader.TocCount := UInt16(FPages.Count);
   FHeader.TocOffset := WriteTOCs(AOut, TocOffsets);
