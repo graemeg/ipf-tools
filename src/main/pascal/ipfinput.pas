@@ -12,6 +12,9 @@ unit ipfinput;
 
 interface
 
+uses
+  SysUtils, Streams;
+
 type
   TIpfInput = class
   public
@@ -41,7 +44,26 @@ type
     function CurrentCol: Int; override;
   end;
 
+  { TIpfInput over a file, read fully into memory at creation.
+    Raises when the file cannot be opened. }
+  TFileInput = class(TStringInput)
+  public
+    constructor Create(const APath: string);
+  end;
+
 implementation
+
+constructor TFileInput.Create(const APath: string);
+var
+  Reader: TStreamReader;
+begin
+  Reader := TStreamReader.Create(TFileInputStream.Create(APath));
+  try
+    inherited Create(Reader.ReadAll());
+  finally
+    Reader.Free();
+  end;
+end;
 
 constructor TStringInput.Create(const AData: string);
 begin

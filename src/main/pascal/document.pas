@@ -117,6 +117,7 @@ type
     function GlobalIndex(const AText: string): UInt16;
     function TocIndexByRes(ARes: UInt16): Int;
     function BitmapOffset(const AName: string): UInt32;
+    procedure PushImbed(const AFileName: string);
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
@@ -280,6 +281,8 @@ begin
     begin
       if Tok.CmdId = cmdNameit then
         DefineNameit(Tok.Text)
+      else if Tok.CmdId = cmdImbed then
+        PushImbed(Tok.Text)
       else if Tok.CmdId <> cmdComment then
         RecordError('Unknown command at line ' + IntToStr(Tok.Line));
       Tok := NextToken();
@@ -498,6 +501,21 @@ begin
   // Bitmap file conversion is deferred (milestone 20): names
   // resolve to offset 0 until writeBitmaps is ported.
   Result := 0;
+end;
+
+procedure TDocument.PushImbed(const AFileName: string);
+begin
+  // The C++ original searches IPFCIMBED paths and throws a fatal
+  // error when the file cannot be opened; this port reads the file
+  // as named (relative to the working directory) and records a
+  // recoverable error instead, so parsing of the main file resumes.
+  try
+    FLexer.PushInput(TFileInput.Create(AFileName));
+  except
+    on E: Exception do
+      RecordError('Cannot open imbedded file ' + AFileName + ': ' +
+        E.Message);
+  end;
 end;
 
 function TDocument.TocIndexByRes(ARes: UInt16): Int;

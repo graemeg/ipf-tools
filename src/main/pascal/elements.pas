@@ -75,6 +75,10 @@ type
     // Bitmap image offset for an :artwork name; 0 while bitmap
     // file conversion is deferred (milestone 20).
     function BitmapOffset(const AName: string): UInt32;
+    // Push an .im imbedded file onto the input stack; records an
+    // error (and parses on without it) when the file cannot be
+    // opened.
+    procedure PushImbed(const AFileName: string);
   end;
 
   TElement = class(TObject, IBuildable)
@@ -1138,6 +1142,11 @@ begin
           AppendChild(Child);
           ATok := Child.Parse(ATok);
         end
+        else if ATok.CmdId = cmdImbed then
+        begin
+          FContext.PushImbed(ATok.Text);
+          ATok := FContext.NextToken();
+        end
         else if ATok.CmdId = cmdBad then
         begin
           FContext.RecordError('Unknown command at line ' +
@@ -1145,7 +1154,7 @@ begin
           ATok := FContext.NextToken();
         end
         else
-          // .* comments and .im have no DOM effect here.
+          // .* comments have no DOM effect here.
           ATok := FContext.NextToken();
       end;
     ttTag:

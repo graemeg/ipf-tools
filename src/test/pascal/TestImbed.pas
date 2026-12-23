@@ -1,0 +1,116 @@
+unit TestImbed;
+
+interface
+
+uses
+  SysUtils, blaise.testing, Streams, document, elements, gdict;
+
+type
+  TTestImbed = class(TTestCase)
+  private
+    procedure WriteTextFile(const APath: string; const AContent: string);
+  published
+    procedure TestImbedIncludesFile;
+    procedure TestImbedResumesMainFile;
+    procedure TestImbedMissingFileErrors;
+    procedure TestImbedNested;
+    procedure TestImbedInsideParagraph;
+  end;
+
+implementation
+
+procedure TTestImbed.WriteTextFile(const APath: string;
+  const AContent: string);
+var
+  FileOut: TFileOutputStream;
+begin
+  FileOut := TFileOutputStream.Create(APath, fmCreate);
+  try
+    FileOut.Write(Pointer(AContent), Length(AContent));
+    FileOut.Flush();
+  finally
+    FileOut.Close();
+  end;
+end;
+
+procedure TTestImbed.TestImbedIncludesFile;
+var
+  D: TDocument;
+begin
+  WriteTextFile('wipfc-test-imbed.ipf',
+    ':h1. Imbedded' + #10 + ':p. From file.' + #10);
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    '.im wipfc-test-imbed.ipf' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(1, D.PageCount());
+  AssertEquals('Imbedded', (D.PageAt(0).Head as THn).TitleText());
+end;
+
+procedure TTestImbed.TestImbedResumesMainFile;
+var
+  D: TDocument;
+begin
+  WriteTextFile('wipfc-test-imbed.ipf', ':h1. Middle' + #10);
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Before' + #10 +
+    '.im wipfc-test-imbed.ipf' + #10 +
+    ':h1. After' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(3, D.PageCount());
+  AssertEquals('After', (D.PageAt(2).Head as THn).TitleText());
+end;
+
+procedure TTestImbed.TestImbedNested;
+var
+  D: TDocument;
+begin
+  WriteTextFile('wipfc-test-imbed-inner.ipf', ':h1. Inner' + #10);
+  WriteTextFile('wipfc-test-imbed-outer.ipf',
+    ':h1. Outer' + #10 + '.im wipfc-test-imbed-inner.ipf' + #10);
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    '.im wipfc-test-imbed-outer.ipf' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(2, D.PageCount());
+  AssertEquals('Outer', (D.PageAt(0).Head as THn).TitleText());
+  AssertEquals('Inner', (D.PageAt(1).Head as THn).TitleText());
+end;
+
+procedure TTestImbed.TestImbedInsideParagraph;
+var
+  D: TDocument;
+begin
+  WriteTextFile('wipfc-test-imbed-words.ipf', 'imbedded' + #10);
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Before' + #10 +
+    '.im wipfc-test-imbed-words.ipf' + #10 +
+    'After' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(1, D.PageCount());
+  AssertTrue(D.Dict().FindWord('Before') <> nil);
+  AssertTrue(D.Dict().FindWord('imbedded') <> nil);
+  AssertTrue(D.Dict().FindWord('After') <> nil);
+end;
+
+procedure TTestImbed.TestImbedMissingFileErrors;
+var
+  D: TDocument;
+begin
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    '.im wipfc-test-no-such-file.ipf' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  AssertEquals(1, D.PageCount());
+end;
+
+end.

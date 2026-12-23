@@ -12,7 +12,7 @@ unit lexer;
 interface
 
 uses
-  SysUtils, lexertags, ipfinput;
+  SysUtils, Generics.Collections, lexertags, ipfinput;
 
 type
   TTokenType = (
@@ -34,6 +34,10 @@ type
   TLexer = class
   private
     FInput: TIpfInput;
+    // Saved parent inputs, bottom-first; FInput is the current
+    // (top) input. Pushed by .im (PushImbed) and popped when the
+    // current input reaches EOF, mirroring Compiler::_inFiles.
+    FInputStack: TList<TIpfInput>;
     FBuffer: string;
     FCharNum: Int;
     FLineNum: Int;
@@ -43,8 +47,14 @@ type
     procedure GetTagId;
     procedure GetCmdId;
     procedure DropLastChar;
+    // Lexes one token from the current input only; returns ttEnd
+    // when that input is exhausted (without popping the stack).
+    function NextTokenFromCurrent: TToken;
   public
     constructor Create(AInput: TIpfInput);
+    // Push a new current input (e.g. an .im file); the previous
+    // input is resumed when the new one reaches EOF.
+    procedure PushInput(AInput: TIpfInput);
     function NextToken: TToken;
     function IsInTag: Boolean;
   end;
@@ -91,6 +101,7 @@ constructor TLexer.Create(AInput: TIpfInput);
 begin
   inherited Create();
   FInput := AInput;
+  FInputStack := TList<TIpfInput>.Create();
   FBuffer := '';
   FCharNum := 0;
   FLineNum := 0;
@@ -164,7 +175,28 @@ begin
   Result := FInTag;
 end;
 
+procedure TLexer.PushInput(AInput: TIpfInput);
+begin
+  if FInput <> nil then
+    FInputStack.Add(FInput);
+  FInput := AInput;
+end;
+
 function TLexer.NextToken(): TToken;
+begin
+  Result := NextTokenFromCurrent();
+  while (Result.Kind = ttEnd) and (FInputStack.Count > 0) do
+  begin
+    FInput := FInputStack.Items[FInputStack.Count - 1];
+    FInputStack.Delete(FInputStack.Count - 1);
+    // An input ending mid-tag is already malformed; do not carry
+    // the in-tag state into the parent input.
+    FInTag := False;
+    Result := NextTokenFromCurrent();
+  end;
+end;
+
+function TLexer.NextTokenFromCurrent(): TToken;
 var
   Kind: TTokenType;
   Ch: Int32;
