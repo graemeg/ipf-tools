@@ -675,6 +675,77 @@ type
     procedure Build(AControls: TControls);
   end;
 
+  // A table: :table / :row. / :c. cells, formatted at compile
+  // time into bordered lines of fixed-width columns. Rules bits:
+  // 1 = horizontal, 2 = vertical, 3 = both. Frame: 0 none,
+  // 1 rules, 2 box (defaults: both / box).
+  TTable = class(TTag)
+  private
+    FColWidths: TList<Byte>;
+    FRules: Byte;
+    FFrame: Byte;
+    function ParseAttributes: TToken; override;
+    procedure TbBorder(ABottom: Boolean);
+    procedure RowRule;
+    function BorderChar(const AName: string): string;
+    function SpaceRun(ACount: Int): string;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+    function RowCount: Int;
+    function RowAt(AIndex: Int): TTableRow;
+  end;
+
+  TEndTable = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
+  TTableRow = class(TTag)
+  private
+    FColWidths: TList<Byte>;
+    FRules: Byte;
+    FFrame: Byte;
+    FColumns: TList<TTableCol>;
+    function BorderChar(const AName: string): string;
+    function SpaceRun(ACount: Int): string;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AColWidths: TList<Byte>;
+      ARules: Byte; AFrame: Byte);
+    function Parse(ATok: TToken): TToken; override;
+    procedure Linearize(APage: TPage; ARoot: Boolean); override;
+    function ColumnCount: Int;
+    function ColumnAt(AIndex: Int): TTableCol;
+  end;
+
+  TTableCol = class(TTag)
+  private
+    FColWidth: Byte;
+    FData: TList<TList<TElement>>;
+    procedure AppendToCurrent(AEl: TElement);
+    procedure StartNewLine(var ASpaces: Int; var ACellLine: Int);
+    function SpaceRun(ACount: Int): string;
+    function GatherCompound(ATok: TToken; var AText: string;
+      var ANextIsPunct: Boolean): TToken;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AWidth: Byte);
+    function Parse(ATok: TToken): TToken; override;
+    function RowCount: Int;
+    function RowData(AIndex: Int): TList<TElement>;
+  end;
+
+  // The .br command inside tables: a plain line break.
+  TBrCmd = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   // A compiled page: the head element (THn or TFn), its flat element
   // list, TOC data and the indexes of its cells.
   TPage = class
@@ -1671,6 +1742,18 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utTable:
+        begin
+          Child := TTable.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utETable:
+        begin
+          Child := TEndTable.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
       utI1:
         begin
           Child := TI1.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -1890,6 +1973,18 @@ begin
         utFig:
           begin
             Child := TFig.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utTable:
+          begin
+            Child := TTable.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utETable:
+          begin
+            Child := TEndTable.Create(FContext, Self, Tok.Line, Tok.Col);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -4369,6 +4464,938 @@ begin
   AControls.AddGroup(Grp);
   if FCoverpage then
     AControls.SetCover(UInt16(Grp.Index() + 1));
+end;
+
+
+function TTable.BorderChar(const AName: string): string;
+begin
+  if not FContext.EntityChar(AName, Result) then
+    Result := ' ';
+end;
+
+function TTable.SpaceRun(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ' ';
+end;
+
+constructor TTable.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FColWidths := TList<Byte>.Create();
+  FRules := 3;
+  FFrame := 2;
+end;
+
+function TTable.ParseAttributes: TToken;
+var
+  Tok: TToken;
+  Key: string;
+  Value: string;
+  Start: Int;
+  Sep: Int;
+  Part: string;
+  Number: UInt32;
+  Total: Int;
+  I: Int;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+    begin
+      SplitAttribute(Tok.Text, Key, Value);
+      if Key = 'cols' then
+      begin
+        Start := 0;
+        while Start < Length(Value) do
+        begin
+          Sep := Pos(' ', Copy(Value, Start, Length(Value) - Start));
+          if Sep < 0 then
+          begin
+            Part := Copy(Value, Start, Length(Value) - Start);
+            Start := Length(Value);
+          end
+          else
+          begin
+            Part := Copy(Value, Start, Sep);
+            Start := Start + Sep + 1;
+          end;
+          if (Part <> '') and ParseUInt(Part, Number) then
+            FColWidths.Add(Byte(Number))
+          else
+            FContext.RecordError('Bad cols value at line ' + IntToStr(Tok.Line));
+        end;
+      end
+      else if Key = 'rules' then
+      begin
+        if Value = 'none' then
+          FRules := 0
+        else if Value = 'horiz' then
+          FRules := 1
+        else if Value = 'vert' then
+          FRules := 2
+        else if Value = 'both' then
+          FRules := 3
+        else
+          FContext.RecordError('Bad rules value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'frame' then
+      begin
+        if Value = 'none' then
+          FFrame := 0
+        else if Value = 'rules' then
+          FFrame := 1
+        else if Value = 'box' then
+          FFrame := 2
+        else
+          FContext.RecordError('Bad frame value at line ' + IntToStr(Tok.Line));
+      end
+      else
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttFlag then
+    begin
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  if FColWidths.Count = 0 then
+    FContext.RecordError('Table without cols at line ' + IntToStr(FLine));
+  Total := 0;
+  for I := 0 to FColWidths.Count - 1 do
+    Total := Total + FColWidths.Items[I];
+  if Total > 250 then
+    FContext.RecordError('Table too wide at line ' + IntToStr(FLine));
+  Result := FContext.NextToken();
+end;
+
+procedure TTable.TbBorder(ABottom: Boolean);
+var
+  Text1: string;
+  Text2: string;
+  Text3: string;
+  Ch: string;
+  I: Int;
+begin
+  if (FFrame <> 0) or ((FRules and 2) <> 0) then
+  begin
+    Text1 := '';
+    Text2 := '';
+    Text3 := '';
+    Ch := BorderChar('&bxh.');
+    if FFrame <> 0 then
+    begin
+      if FFrame = 2 then
+      begin
+        if ABottom then
+        begin
+          Text1 := BorderChar('&bxll.');
+          Text3 := BorderChar('&bxlr.');
+          if (FRules and 2) <> 0 then
+            Text2 := BorderChar('&bxas.')
+          else
+            Text2 := Ch;
+        end
+        else
+        begin
+          Text1 := BorderChar('&bxul.');
+          Text3 := BorderChar('&bxur.');
+          if (FRules and 2) <> 0 then
+            Text2 := BorderChar('&bxde.')
+          else
+            Text2 := Ch;
+        end;
+      end
+      else
+      begin
+        Text1 := Ch;
+        Text3 := Ch;
+        if (FRules and 2) <> 0 then
+        begin
+          if ABottom then
+            Text2 := BorderChar('&bxas.')
+          else
+            Text2 := BorderChar('&bxde.');
+        end
+        else
+          Text2 := Ch;
+      end;
+    end
+    else
+    begin
+      Text1 := ' ';
+      Text3 := ' ';
+      if (FRules and 2) <> 0 then
+        Text2 := BorderChar('&bxv.');
+    end;
+    AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text1));
+    for I := 0 to FColWidths.Count - 2 do
+    begin
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+        SpaceRun(FColWidths.Items[I])));
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text2));
+    end;
+    if FColWidths.Count > 0 then
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+        SpaceRun(FColWidths.Items[FColWidths.Count - 1])));
+    if FFrame <> 0 then
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text3));
+  end;
+  AppendChild(TBrCmd.Create(FContext, Self, FLine, FCol));
+end;
+
+procedure TTable.RowRule;
+var
+  Text1: string;
+  Text2: string;
+  Text3: string;
+  Ch: string;
+  I: Int;
+begin
+  if (FRules <> 0) or (FFrame = 2) then
+  begin
+    Text1 := '';
+    Text2 := '';
+    Text3 := '';
+    Ch := ' ';
+    if FFrame = 2 then
+    begin
+      if (FRules and 1) <> 0 then
+      begin
+        Text1 := BorderChar('&bxlj.');
+        Text3 := BorderChar('&bxrj.');
+      end
+      else
+      begin
+        Text1 := BorderChar('&bxv.');
+        Text3 := BorderChar('&bxv.');
+      end;
+    end
+    else
+    begin
+      Text1 := ' ';
+      Text3 := ' ';
+    end;
+    if (FRules and 1) <> 0 then
+    begin
+      Ch := BorderChar('&bxh.');
+      if (FRules and 2) <> 0 then
+        Text2 := BorderChar('&bxcr.')
+      else
+        Text2 := Ch;
+    end
+    else if (FRules and 2) <> 0 then
+      Text2 := BorderChar('&bxv.')
+    else
+      Text2 := ' ';
+    AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text1));
+    for I := 0 to FColWidths.Count - 2 do
+    begin
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+        SpaceRun(FColWidths.Items[I])));
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text2));
+    end;
+    if FColWidths.Count > 0 then
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+        SpaceRun(FColWidths.Items[FColWidths.Count - 1])));
+    AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text3));
+  end;
+  AppendChild(TBrCmd.Create(FContext, Self, FLine, FCol));
+end;
+
+function TTable.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  RowCount: Int;
+  Child: TElement;
+begin
+  Tok := ParseAttributes();
+  RowCount := 0;
+  TbBorder(False);
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
+       (OrdAt(Tok.Text, 0) = Ord(#10)) then
+      Tok := FContext.NextToken()
+    else if Tok.Kind = ttCommand then
+    begin
+      if Tok.CmdId = cmdNameit then
+        FContext.DefineNameit(Tok.Text)
+      else if Tok.CmdId <> cmdComment then
+        FContext.RecordError('Command not allowed in table at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttTag then
+    begin
+      if Tok.TagId = utETable then
+        Break
+      else if Tok.TagId = utTRow then
+      begin
+        if RowCount > 0 then
+          RowRule();
+        Child := TTableRow.Create(FContext, Self, Tok.Line, Tok.Col,
+          FColWidths, FRules, FFrame);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+        Inc(RowCount);
+      end
+      else
+      begin
+        FContext.RecordError('Tag not allowed in table at line ' +
+          IntToStr(Tok.Line));
+        Tok := FContext.NextToken();
+      end;
+    end
+    else
+    begin
+      FContext.RecordError('Text not allowed in table at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  TbBorder(True);
+  Result := Tok;
+end;
+
+procedure TTable.BuildText(ACell: TCell);
+begin
+  // Table::buildText: begin monospaced.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte($0B);
+end;
+
+function TTable.RowCount: Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to ChildCount() - 1 do
+    if ChildAt(I) is TTableRow then
+      Inc(Result);
+end;
+
+function TTable.RowAt(AIndex: Int): TTableRow;
+var
+  I: Int;
+  Seen: Int;
+begin
+  Seen := -1;
+  for I := 0 to ChildCount() - 1 do
+    if ChildAt(I) is TTableRow then
+    begin
+      Inc(Seen);
+      if Seen = AIndex then
+        Exit(TTableRow(ChildAt(I)));
+    end;
+  Result := nil;
+end;
+
+function TEndTable.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TEndTable.BuildText(ACell: TCell);
+begin
+  // ETable::buildText: end monospaced.
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(2);
+  ACell.AddByte($0C);
+end;
+
+function TTableRow.BorderChar(const AName: string): string;
+begin
+  if not FContext.EntityChar(AName, Result) then
+    Result := ' ';
+end;
+
+function TTableRow.SpaceRun(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ' ';
+end;
+
+constructor TTableRow.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AColWidths: TList<Byte>;
+  ARules: Byte; AFrame: Byte);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FColWidths := AColWidths;
+  FRules := ARules;
+  FFrame := AFrame;
+  FColumns := TList<TTableCol>.Create();
+end;
+
+function TTableRow.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  ColCount: Int;
+  RowLines: Int;
+  Text1: string;
+  Text2: string;
+  Line: Int;
+  Col: Int;
+  Data: TList<TElement>;
+  J: Int;
+  ColEl: TTableCol;
+begin
+  Tok := SkipAttributes();
+  ColCount := 0;
+  RowLines := 0;
+  if FFrame = 2 then
+    Text1 := BorderChar('&bxv.')
+  else
+    Text1 := ' ';
+  if (FRules and 2) <> 0 then
+    Text2 := BorderChar('&bxv.')
+  else
+    Text2 := ' ';
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
+       (OrdAt(Tok.Text, 0) = Ord(#10)) then
+      Tok := FContext.NextToken()
+    else if Tok.Kind = ttCommand then
+    begin
+      if Tok.CmdId = cmdNameit then
+        FContext.DefineNameit(Tok.Text)
+      else if Tok.CmdId <> cmdComment then
+        FContext.RecordError('Command not allowed in row at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttTag then
+    begin
+      if (Tok.TagId = utETable) or (Tok.TagId = utTRow) then
+        Break
+      else if Tok.TagId = utTCol then
+      begin
+        if ColCount < FColWidths.Count then
+          ColEl := TTableCol.Create(FContext, Self, Tok.Line, Tok.Col,
+            FColWidths.Items[ColCount])
+        else
+        begin
+          FContext.RecordError('Too many cells in row at line ' +
+            IntToStr(Tok.Line));
+          ColEl := TTableCol.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+        end;
+        FColumns.Add(ColEl);
+        AppendChild(ColEl);
+        Inc(ColCount);
+        Tok := ColEl.Parse(Tok);
+        if ColEl.RowCount() > RowLines then
+          RowLines := ColEl.RowCount();
+      end
+      else
+      begin
+        FContext.RecordError('Tag not allowed in row at line ' +
+          IntToStr(Tok.Line));
+        Tok := FContext.NextToken();
+      end;
+    end
+    else
+    begin
+      FContext.RecordError('Text not allowed in row at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  if ColCount < FColWidths.Count then
+  begin
+    FContext.RecordError('Missing cells in row at line ' + IntToStr(FLine));
+    while ColCount < FColWidths.Count do
+    begin
+      ColEl := TTableCol.Create(FContext, Self, Tok.Line, Tok.Col,
+        FColWidths.Items[ColCount]);
+      FColumns.Add(ColEl);
+      AppendChild(ColEl);
+      Inc(ColCount);
+    end;
+  end;
+  for Line := 0 to RowLines - 1 do
+  begin
+    AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text1));
+    for Col := 0 to FColWidths.Count - 1 do
+    begin
+      if (Line < FColumns.Items[Col].RowCount()) and
+         (FColumns.Items[Col].RowData(Line).Count > 0) then
+      begin
+        Data := FColumns.Items[Col].RowData(Line);
+        for J := 0 to Data.Count - 1 do
+          AppendChild(Data.Items[J]);
+      end
+      else
+        AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+          SpaceRun(FColWidths.Items[Col])));
+      if Col < FColWidths.Count - 1 then
+        AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text2));
+    end;
+    if FFrame = 2 then
+      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text1));
+    AppendChild(TBrCmd.Create(FContext, Self, FLine, FCol));
+  end;
+  Result := Tok;
+end;
+
+procedure TTableRow.Linearize(APage: TPage; ARoot: Boolean);
+var
+  I: Int;
+begin
+  // TableRow::linearize only linearizes its children.
+  for I := 0 to ChildCount() - 1 do
+    ChildAt(I).Linearize(APage, False);
+end;
+
+function TTableRow.ColumnCount: Int;
+begin
+  Result := FColumns.Count;
+end;
+
+function TTableRow.ColumnAt(AIndex: Int): TTableCol;
+begin
+  Result := FColumns.Items[AIndex];
+end;
+
+function TBrCmd.Parse(ATok: TToken): TToken;
+begin
+  Result := SkipAttributes();
+end;
+
+procedure TBrCmd.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellLineBreak);
+end;
+
+
+constructor TTableCol.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AWidth: Byte);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FColWidth := AWidth;
+  FData := TList<TList<TElement>>.Create();
+  FData.Add(TList<TElement>.Create());
+end;
+
+procedure TTableCol.AppendToCurrent(AEl: TElement);
+begin
+  FData.Items[FData.Count - 1].Add(AEl);
+end;
+
+procedure TTableCol.StartNewLine(var ASpaces: Int; var ACellLine: Int);
+begin
+  FData.Add(TList<TElement>.Create());
+  Inc(ACellLine);
+  ASpaces := FColWidth;
+end;
+
+function TTableCol.SpaceRun(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ' ';
+end;
+
+function TTableCol.RowCount: Int;
+begin
+  Result := FData.Count;
+end;
+
+function TTableCol.RowData(AIndex: Int): TList<TElement>;
+begin
+  Result := FData.Items[AIndex];
+end;
+
+// Gathers a compound word (word/entity runs) starting from ATok,
+// which is the first token after the initial word/entity. Punct
+// entities set ANextIsPunct and stop the run, leaving ATok on the
+// entity token. Nameit expansions are deferred.
+function TTableCol.GatherCompound(ATok: TToken; var AText: string;
+  var ANextIsPunct: Boolean): TToken;
+var
+  Ch: string;
+begin
+  ANextIsPunct := False;
+  while (ATok.Kind = ttWord) or (ATok.Kind = ttEntity) do
+  begin
+    if ATok.Kind = ttWord then
+    begin
+      AText := AText + ATok.Text;
+      ATok := FContext.NextToken();
+    end
+    else if FContext.NameitLookup(ATok.Text, Ch) then
+    begin
+      FContext.RecordError('Nameit expansion in table cell at line ' +
+        IntToStr(ATok.Line));
+      Break;
+    end
+    else if not FContext.EntityChar(ATok.Text, Ch) then
+    begin
+      FContext.RecordError('Undefined entity ' + ATok.Text +
+        ' at line ' + IntToStr(ATok.Line));
+      Break;
+    end
+    else if IsPunctByte(OrdAt(Ch, 0)) then
+    begin
+      ANextIsPunct := True;
+      Break;
+    end
+    else
+    begin
+      AText := AText + Ch;
+      ATok := FContext.NextToken();
+    end;
+  end;
+  Result := ATok;
+end;
+
+function TTableCol.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+  Done: Boolean;
+  InLink: Boolean;
+  InLines: Boolean;
+  Spaces: Int;
+  CellLine: Int;
+  CurrentLine: Int;
+  Text: string;
+  NextIsPunct: Boolean;
+  TextSize: Int;
+  Ch: string;
+  Child: TElement;
+begin
+  Tok := SkipAttributes();
+  Done := False;
+  InLink := False;
+  InLines := False;
+  Spaces := FColWidth;
+  CellLine := 0;
+  CurrentLine := Tok.Line;
+  while not Done and (Tok.Kind <> ttEnd) do
+  begin
+    if Tok.Kind = ttWord then
+    begin
+      if InLines and (CurrentLine < Tok.Line) then
+      begin
+        if Spaces > 0 then
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, SpaceRun(Spaces)));
+        CurrentLine := Tok.Line;
+        StartNewLine(Spaces, CellLine);
+      end;
+      Text := Tok.Text;
+      Tok := GatherCompound(FContext.NextToken(), Text, NextIsPunct);
+      TextSize := Length(Text);
+      if InLines then
+      begin
+        if TextSize > Spaces then
+        begin
+          Text := Copy(Text, 0, Spaces);
+          TextSize := Spaces;
+          FContext.RecordError('Text too wide for table cell at line ' +
+            IntToStr(Tok.Line));
+        end;
+        if TextSize > 0 then
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, Text));
+        Spaces := Spaces - TextSize;
+      end
+      else
+      begin
+        if TextSize > FColWidth then
+        begin
+          Text := Copy(Text, 0, FColWidth);
+          TextSize := FColWidth;
+          FContext.RecordError('Text too wide for table cell at line ' +
+            IntToStr(Tok.Line));
+        end;
+        if (TextSize < FColWidth) and (NextIsPunct or (Tok.Kind = ttPunctuation)) then
+          Inc(TextSize);
+        if TextSize > Spaces then
+        begin
+          if Spaces > 0 then
+            AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+              Tok.Col, SpaceRun(Spaces)));
+          StartNewLine(Spaces, CellLine);
+        end;
+        AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+          Tok.Col, Text));
+        Spaces := Spaces - TextSize;
+        if (TextSize < FColWidth) and (NextIsPunct or (Tok.Kind = ttPunctuation)) then
+          Inc(Spaces);
+      end;
+    end
+    else if Tok.Kind = ttEntity then
+    begin
+      if FContext.NameitLookup(Tok.Text, Ch) then
+      begin
+        FContext.RecordError('Nameit expansion in table cell at line ' +
+          IntToStr(Tok.Line));
+        Tok := FContext.NextToken();
+        Continue;
+      end;
+      if InLines and (CurrentLine < Tok.Line) then
+      begin
+        if Spaces > 0 then
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, SpaceRun(Spaces)));
+        CurrentLine := Tok.Line;
+        StartNewLine(Spaces, CellLine);
+      end;
+      if not FContext.EntityChar(Tok.Text, Ch) then
+      begin
+        FContext.RecordError('Undefined entity ' + Tok.Text +
+          ' at line ' + IntToStr(Tok.Line));
+        Tok := FContext.NextToken();
+        Continue;
+      end;
+      Text := Ch;
+      Tok := GatherCompound(FContext.NextToken(), Text, NextIsPunct);
+      TextSize := Length(Text);
+      if InLines then
+      begin
+        if TextSize > Spaces then
+        begin
+          Text := Copy(Text, 0, Spaces);
+          TextSize := Spaces;
+          FContext.RecordError('Text too wide for table cell at line ' +
+            IntToStr(Tok.Line));
+        end;
+        if TextSize > 0 then
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, Text));
+        Spaces := Spaces - TextSize;
+      end
+      else
+      begin
+        if TextSize > FColWidth then
+        begin
+          Text := Copy(Text, 0, FColWidth);
+          TextSize := FColWidth;
+          FContext.RecordError('Text too wide for table cell at line ' +
+            IntToStr(Tok.Line));
+        end;
+        if (TextSize < FColWidth) and (NextIsPunct or (Tok.Kind = ttPunctuation)) then
+          Inc(TextSize);
+        if TextSize > Spaces then
+        begin
+          if Spaces > 0 then
+            AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+              Tok.Col, SpaceRun(Spaces)));
+          StartNewLine(Spaces, CellLine);
+        end;
+        AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+          Tok.Col, Text));
+        Spaces := Spaces - TextSize;
+        if (TextSize < FColWidth) and (NextIsPunct or (Tok.Kind = ttPunctuation)) then
+          Inc(Spaces);
+      end;
+    end
+    else if Tok.Kind = ttPunctuation then
+    begin
+      if InLines then
+      begin
+        if CurrentLine < Tok.Line then
+        begin
+          CurrentLine := Tok.Line;
+          if Spaces > 0 then
+            AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+              Tok.Col, SpaceRun(Spaces)));
+          StartNewLine(Spaces, CellLine);
+        end;
+        if Spaces > 0 then
+        begin
+          AppendToCurrent(TPunctuation.Create(FContext, Self, Tok.Line,
+            Tok.Col, Tok.Text));
+          Dec(Spaces);
+        end;
+      end
+      else
+      begin
+        if Spaces = 0 then
+          StartNewLine(Spaces, CellLine);
+        AppendToCurrent(TPunctuation.Create(FContext, Self, Tok.Line,
+          Tok.Col, Tok.Text));
+        Dec(Spaces);
+      end;
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttWhitespace then
+    begin
+      if (Length(Tok.Text) > 0) and (OrdAt(Tok.Text, 0) = Ord(#10)) then
+        Tok := FContext.NextToken()
+      else if InLines then
+      begin
+        if CurrentLine < Tok.Line then
+        begin
+          CurrentLine := Tok.Line;
+          if Spaces > 0 then
+            AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+              Tok.Col, SpaceRun(Spaces)));
+          StartNewLine(Spaces, CellLine);
+        end;
+        if Spaces > 0 then
+        begin
+          Text := Tok.Text;
+          if Length(Text) > Spaces then
+            Text := Copy(Text, 0, Spaces);
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, Text));
+          Spaces := Spaces - Length(Text);
+        end;
+        Tok := FContext.NextToken();
+      end
+      else
+      begin
+        Text := Tok.Text;
+        Tok := FContext.NextToken();
+        while Tok.Kind = ttWhitespace do
+        begin
+          if (Length(Tok.Text) = 0) or (OrdAt(Tok.Text, 0) <> Ord(#10)) then
+            Text := Text + Tok.Text;
+          Tok := FContext.NextToken();
+        end;
+        if Spaces > 0 then
+        begin
+          if Length(Text) > Spaces then
+            Text := Copy(Text, 0, Spaces);
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, Text));
+          Spaces := Spaces - Length(Text);
+        end;
+      end;
+    end
+    else if Tok.Kind = ttCommand then
+    begin
+      if Tok.CmdId = cmdNameit then
+        FContext.DefineNameit(Tok.Text)
+      else if Tok.CmdId <> cmdComment then
+        FContext.RecordError('Command not allowed in table cell at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttTag then
+    begin
+      case Tok.TagId of
+        utColor:
+          begin
+            Child := TColor.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendToCurrent(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utFont:
+          begin
+            Child := TFont.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendToCurrent(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utHP1, utHP2, utHP3, utHP4, utHP5, utHP6, utHP7, utHP8, utHP9:
+          begin
+            Child := THpn.Create(FContext, Self, Tok.Line, Tok.Col,
+              Ord(Tok.TagId) - Ord(utHP1) + 1);
+            AppendToCurrent(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utEHP1, utEHP2, utEHP3, utEHP4, utEHP5, utEHP6, utEHP7, utEHP8, utEHP9:
+          begin
+            Child := TEHpn.Create(FContext, Self, Tok.Line, Tok.Col,
+              Ord(Tok.TagId) - Ord(utEHP1) + 1);
+            AppendToCurrent(Child);
+            Tok := Child.Parse(Tok);
+          end;
+        utLines:
+          begin
+            InLines := True;
+            while Tok.Kind <> ttTagEnd do
+              Tok := FContext.NextToken();
+            Tok := FContext.NextToken();
+            if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
+               (OrdAt(Tok.Text, 0) = Ord(#10)) then
+              Tok := FContext.NextToken();
+            CurrentLine := Tok.Line;
+          end;
+        utELines:
+          begin
+            InLines := False;
+            while Tok.Kind <> ttTagEnd do
+              Tok := FContext.NextToken();
+            Tok := FContext.NextToken();
+          end;
+        utLink:
+          begin
+            Child := TLink.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendToCurrent(Child);
+            InLink := True;
+            Tok := Child.Parse(Tok);
+          end;
+        utELink:
+          begin
+            Child := TEndLink.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendToCurrent(Child);
+            Tok := Child.Parse(Tok);
+            InLink := False;
+          end;
+        utTRow, utTCol, utETable, utEUserDoc:
+          begin
+            Done := True;
+            if InLink then
+            begin
+              AppendToCurrent(TEndLink.Create(FContext, Self, Tok.Line,
+                Tok.Col));
+              InLink := False;
+              FContext.RecordError('Unclosed :link in table cell at line ' +
+                IntToStr(Tok.Line));
+            end;
+            if Spaces > 0 then
+              AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+                Tok.Col, SpaceRun(Spaces)));
+          end;
+        else
+          begin
+            FContext.RecordError('Tag not allowed in table cell at line ' +
+              IntToStr(Tok.Line));
+            while Tok.Kind <> ttTagEnd do
+              Tok := FContext.NextToken();
+            Tok := FContext.NextToken();
+          end;
+      end;
+    end
+    else if (Tok.Kind = ttErrorTag) or (Tok.Kind = ttErrorEntity) then
+    begin
+      FContext.RecordError('Undefined tag or entity at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else
+      Tok := FContext.NextToken();
+  end;
+  Result := Tok;
 end;
 
 constructor TPage.Create(AHead: TElement; AContext: IParseContext);
