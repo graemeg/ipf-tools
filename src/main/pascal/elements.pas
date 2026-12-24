@@ -4322,6 +4322,12 @@ begin
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
+      utParml:
+        begin
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
     else
       FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
         IntToStr(Tok.Line));

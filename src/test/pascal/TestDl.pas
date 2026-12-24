@@ -17,6 +17,7 @@ type
     procedure TestDlTsizeSetsDescriptionMargin;
     procedure TestDlCompactUsesLineBreakForTerm;
     procedure TestDlDdWithoutDtErrors;
+    procedure TestParmlInDlParses;
   end;
 
 implementation
@@ -144,6 +145,21 @@ begin
   C := D.CellAt(0);
   AssertEquals($FA, CellByte(C, 4));
   AssertEquals($FD, CellByte(C, 17));
+end;
+
+procedure TTestDl.TestParmlInDlParses;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':dl.' + #10 +
+    ':parml.' + #10 +
+    ':pt. item' + #10 +
+    ':eparml.' + #10 +
+    ':edl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
 end;
 
 procedure TTestDl.TestDlDdWithoutDtErrors;
