@@ -71,6 +71,8 @@ type
     // original; -s turns it off).
     FSearchable: Boolean;
     FBigFts: Boolean;
+    // Total size written by WriteChildWindows (child-pages table).
+    FChildPagesSize: UInt32;
     procedure RebuildSearchPaths(AList: TList<string>;
       const AEnvValue: string);
     procedure RebuildImbedPaths(const AEnvValue: string);
@@ -102,6 +104,7 @@ type
       ATocOffsets: TList<UInt32>): UInt32;
     function WriteCellOffsets(AOut: TOutBuffer;
       ACellOffsets: TList<UInt32>): UInt32;
+    function WriteChildWindows(AOut: TOutBuffer): UInt32;
     procedure WriteSynonyms(AOut: TOutBuffer);
     function WriteIndex(AOut: TOutBuffer): UInt32;
     function WriteICmd(AOut: TOutBuffer): UInt32;
@@ -1004,6 +1007,7 @@ procedure TDocument.Build;
 var
   I: Int;
   J: Int;
+  Hn: THn;
 begin
   FCells.Clear();
   FResMap.Clear();
@@ -1038,6 +1042,21 @@ begin
     FPages.Items[I].BuildLocalDictionary();
   for J := 0 to FCells.Count - 1 do
     FCells.Items[J].Build();
+  // Split links encoded during cell build may have marked their
+  // enclosing heading as a parent; reflect that in the page TOC
+  // (extended bit + isParent etoc flag + child list).
+  for I := 0 to FPages.Count - 1 do
+    if FPages.Items[I].Head is THn then
+    begin
+      Hn := FPages.Items[I].Head as THn;
+      if Hn.IsParent() then
+      begin
+        FPages.Items[I].SetExtended(True);
+        FPages.Items[I].SetEtcFlags(FPages.Items[I].EtcFlags() or $0800);
+        FPages.Items[I].SetTocFlags(FPages.Items[I].TocFlags() or $20);
+        FPages.Items[I].SetChildren(Hn.ChildTOCs());
+      end;
+    end;
   if FSearchable then
     FBigFts := FDict.BuildFts();
   FBuilt := True;
@@ -1148,6 +1167,18 @@ begin
     AOut.PutDWord(ACellOffsets.Items[I]);
 end;
 
+
+function TDocument.WriteChildWindows(AOut: TOutBuffer): UInt32;
+var
+  I: Int;
+begin
+  Result := UInt32(AOut.Position());
+  FChildPagesSize := 0;
+  for I := 0 to FPages.Count - 1 do
+    FChildPagesSize := FChildPagesSize + FPages.Items[I].WriteChildren(AOut);
+  if FChildPagesSize = 0 then
+    Result := 0;
+end;
 
 procedure TDocument.WriteSynonyms(AOut: TOutBuffer);
 var
@@ -1321,9 +1352,8 @@ begin
       FHeader.SearchOffset := FHeader.SearchOffset or $80000000;
     FHeader.SearchSize := FDict.FtsLength();
   end;
-  // Child (split) windows are not produced by this subset.
-  FExtHeader.ChildPagesOffset := 0;
-  FExtHeader.ChildPagesSize := 0;
+  FExtHeader.ChildPagesOffset := WriteChildWindows(AOut);
+  FExtHeader.ChildPagesSize := FChildPagesSize;
   ExtStart := AOut.Position();
   FExtHeader.WriteTo(AOut);
   FHeader.ExtOffset := UInt32(ExtStart);

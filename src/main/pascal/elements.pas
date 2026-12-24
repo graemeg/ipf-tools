@@ -362,6 +362,10 @@ type
     // Upper-cased ctrlrefid value; resolved to a control group
     // index in BuildPageTOC (controls are built after parsing).
     FCtrlRefId: string;
+    // Child windows opened by split links (Hn::_childTOCs);
+    // FIsParent marks the etoc isParent flag (Hn::setIsParent).
+    FIsParent: Boolean;
+    FChildTOCs: TList<UInt16>;
     function ParseAttributes: TToken; override;
     // Parses a numeric value with a c/%/x/p suffix (same layout
     // as TAcViewport.ParseUnitValue).
@@ -394,6 +398,10 @@ type
     function Hidden: Boolean;
     function Tutorial: string;
     function CtrlRefId: string;
+    function IsParent: Boolean;
+    procedure SetIsParent;
+    procedure AddChild(ATocIndex: UInt16);
+    function ChildTOCs: TList<UInt16>;
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
     procedure BuildText(ACell: TCell); override;
@@ -1063,6 +1071,9 @@ type
     FExtended: Boolean;
     FEtcFlags: UInt16;
     FCtrlRefId: UInt16;
+    // Child window TOC indexes (split links), written by
+    // WriteChildren into the child-pages table.
+    FChildren: TList<UInt16>;
     FElements: TList<TElement>;
     FCells: TList<UInt16>;
     FCurrentCell: TCell;
@@ -1081,6 +1092,10 @@ type
     procedure SetEtcFlags(AFlags: UInt16);
     function CtrlRefId: UInt16;
     procedure SetCtrlRefId(ARefId: UInt16);
+    procedure SetChildren(AChildren: TList<UInt16>);
+    // Writes the child-pages entry (size byte, parent index word,
+    // child index words); returns 0 when there are no children.
+    function WriteChildren(AOut: TOutBuffer): UInt32;
     function CellCount: Int;
     function CellIndexAt(AIndex: Int): UInt16;
     function TocSize: Int;
@@ -2033,6 +2048,7 @@ var
   RefId: string;
   Flag1: Byte;
   Flag2: Byte;
+  Root: TElement;
 begin
   if (FRes = 0) and (FRefId = '') then
   begin
@@ -2118,7 +2134,19 @@ begin
     if FAutomatic then
       Flag1 := Flag1 or $40;
     if FSplit then
+    begin
       Flag1 := Flag1 or $80;
+      // Link::doTopic: the enclosing (root) heading becomes a
+      // parent window with this target as a child.
+      Root := Self;
+      while Root.Parent() <> nil do
+        Root := Root.Parent();
+      if Root is THn then
+      begin
+        (Root as THn).SetIsParent();
+        (Root as THn).AddChild(UInt16(TocIndex));
+      end;
+    end;
     if FDependent then
       Flag2 := Flag2 or $02;
     if FDoGroup then
@@ -2426,6 +2454,8 @@ begin
   FEtcFlags := 0;
   FHidden := False;
   FCtrlRefId := '';
+  FIsParent := False;
+  FChildTOCs := TList<UInt16>.Create();
 end;
 
 function THn.Level: Int;
@@ -2539,6 +2569,26 @@ end;
 function THn.CtrlRefId: string;
 begin
   Result := FCtrlRefId;
+end;
+
+function THn.IsParent: Boolean;
+begin
+  Result := FIsParent;
+end;
+
+procedure THn.SetIsParent;
+begin
+  FIsParent := True;
+end;
+
+procedure THn.AddChild(ATocIndex: UInt16);
+begin
+  FChildTOCs.Add(ATocIndex);
+end;
+
+function THn.ChildTOCs: TList<UInt16>;
+begin
+  Result := FChildTOCs;
 end;
 
 function THn.ParseUnitValue(const AValue: string;
@@ -7817,6 +7867,7 @@ begin
   FExtended := False;
   FEtcFlags := 0;
   FCtrlRefId := 0;
+  FChildren := TList<UInt16>.Create();
   FElements := TList<TElement>.Create();
   FCells := TList<UInt16>.Create();
   FCurrentCell := nil;
@@ -7880,6 +7931,29 @@ end;
 procedure TPage.SetCtrlRefId(ARefId: UInt16);
 begin
   FCtrlRefId := ARefId;
+end;
+
+procedure TPage.SetChildren(AChildren: TList<UInt16>);
+var
+  I: Int;
+begin
+  FChildren.Clear();
+  for I := 0 to AChildren.Count - 1 do
+    FChildren.Add(AChildren.Items[I]);
+end;
+
+function TPage.WriteChildren(AOut: TOutBuffer): UInt32;
+var
+  I: Int;
+begin
+  Result := 0;
+  if FChildren.Count = 0 then
+    Exit;
+  Result := UInt32(1 + 2 + 2 * FChildren.Count);
+  AOut.PutByte(Byte(Result));
+  AOut.PutWord(UInt16(FIndex));
+  for I := 0 to FChildren.Count - 1 do
+    AOut.PutWord(FChildren.Items[I]);
 end;
 
 function TPage.CellCount: Int;

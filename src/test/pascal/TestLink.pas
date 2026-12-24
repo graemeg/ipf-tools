@@ -3,7 +3,7 @@ unit TestLink;
 interface
 
 uses
-  SysUtils, blaise.testing, document, elements, cell;
+  SysUtils, blaise.testing, document, elements, cell, outbuffer;
 
 type
   TTestLink = class(TTestCase)
@@ -27,6 +27,9 @@ type
     procedure TestBadViewportUnitErrors;
     procedure TestMixedUnitsErrors;
     procedure TestWrongAxisViewportErrors;
+    procedure TestSplitLinkMarksParentExtended;
+    procedure TestSplitWritesChildPagesTable;
+    procedure TestNoSplitWritesNoChildPages;
   end;
 
 implementation
@@ -255,6 +258,69 @@ begin
     ':p. Go :link res=10 vpcx=40x vpx=center. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestSplitLinkMarksParentExtended;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Root' + #10 +
+    ':p. Go :link res=10 split. child :elink.' + #10 +
+    ':h1 res=10. Child' + #10 +
+    ':p. Child body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // The enclosing heading's page gains the extended bit and the
+  // isParent etoc flag (1<<11), as in Hn::setIsParent.
+  AssertTrue(D.PageAt(0).Extended());
+  AssertEquals($0800, Int(D.PageAt(0).EtcFlags()));
+  AssertEquals($21, Ord(D.PageAt(0).TocFlags()));
+  AssertTrue(not D.PageAt(1).Extended());
+end;
+
+procedure TTestLink.TestSplitWritesChildPagesTable;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+  Off: Int;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Root' + #10 +
+    ':p. Go :link res=10 split. child :elink.' + #10 +
+    ':h1 res=10. Child' + #10 +
+    ':p. Child body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  Data := Buf.ToString();
+  AssertTrue(D.ExtHeader().ChildPagesOffset <> 0);
+  AssertEquals(5, Int(D.ExtHeader().ChildPagesSize));
+  Off := Int(D.ExtHeader().ChildPagesOffset);
+  // bytes: 1 + 2 + 1 child * 2; parent index 0; child index 1.
+  AssertEquals(5, OrdAt(Data, Off));
+  AssertEquals(0, OrdAt(Data, Off + 1));
+  AssertEquals(0, OrdAt(Data, Off + 2));
+  AssertEquals(1, OrdAt(Data, Off + 3));
+  AssertEquals(0, OrdAt(Data, Off + 4));
+end;
+
+procedure TTestLink.TestNoSplitWritesNoChildPages;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link res=10. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  AssertEquals(0, Int(D.ExtHeader().ChildPagesOffset));
+  AssertEquals(0, Int(D.ExtHeader().ChildPagesSize));
 end;
 
 procedure TTestLink.TestWrongAxisViewportErrors;
