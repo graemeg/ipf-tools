@@ -17,6 +17,7 @@ type
     procedure TestImbedInsideParagraph;
     procedure TestImbedSearchesImbedPaths;
     procedure TestImbedSearchPathsFallThrough;
+    procedure TestImbedDecodesCp850File;
   end;
 
 implementation
@@ -149,6 +150,22 @@ begin
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.PageCount());
+end;
+
+procedure TTestImbed.TestImbedDecodesCp850File;
+var
+  D: TDocument;
+begin
+  // 0x82 is 'é' in the default (ibm850) converter; the imbedded
+  // file is decoded MBCS->Unicode before lexing.
+  WriteTextFile('wipfc-test-imbed.ipf',
+    ':h1. Caf' + Chr($82) + #10);
+  D := TDocument.Create();
+  D.ParseString(':userdoc.' + #10 +
+    '.im wipfc-test-imbed.ipf' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals('Café', (D.PageAt(0).Head as THn).TitleText());
 end;
 
 end.

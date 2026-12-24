@@ -281,7 +281,10 @@ begin
       Doc := TDocument.Create();
       Doc.SetSearchable(FSearch);
       LoadLocalization(Doc);
-      Doc.ParseString(Reader.ReadAll());
+      // Input files are stored in the locale codepage; decode to
+      // Unicode before parsing, as IpfFile does in the C++.
+      Doc.ParseString(Doc.NlsTable().Converter().Decode(
+        Reader.ReadAll()));
     finally
       Reader.Free();
     end;

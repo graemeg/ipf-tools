@@ -25,6 +25,7 @@ type
     procedure TestParseInfoRequest;
     procedure TestDefaultOutputFileNames;
     procedure TestCompileWritesHspFile;
+  procedure TestCompileDecodesCp850Input;
     procedure TestCompileMissingInputFails;
     procedure TestCompileInvalidSourceFails;
     procedure TestWipfcEnvironmentCheck;
@@ -206,6 +207,31 @@ begin
   AssertEquals(Ord('S'), OrdAt(Data, 1));
   AssertEquals(Ord('P'), OrdAt(Data, 2));
   AssertTrue(Length(Data) > 155);
+end;
+
+procedure TTestCompiler.TestCompileDecodesCp850Input;
+var
+  C: TCompiler;
+  Data: string;
+  I: Int;
+  Found82: Int;
+begin
+  // 0x82 is 'é' in the default (ibm850) converter: the input is
+  // decoded on read and re-encoded to $82 in the output.
+  WriteTextFile('wipfc-test-cp850.ipf',
+    ':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Caf' + Chr($82) + #10 +
+    ':euserdoc.' + #10);
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-cp850.ipf'])));
+  AssertEquals(0, C.Compile());
+  Data := ReadTextFile('wipfc-test-cp850.hlp');
+  Found82 := 0;
+  for I := 0 to Length(Data) - 1 do
+    if OrdAt(Data, I) = $82 then
+      Inc(Found82);
+  AssertTrue('CP850 byte $82 present in output', Found82 >= 1);
 end;
 
 procedure TTestCompiler.TestCompileMissingInputFails;

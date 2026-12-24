@@ -744,8 +744,8 @@ begin
   for I := 0 to FImbedPaths.Count - 1 do
   begin
     try
-      FLexer.PushInput(TFileInput.Create(FImbedPaths.Items[I] +
-        AFileName));
+      FLexer.PushInput(TFileInput.CreateDecoded(
+        FImbedPaths.Items[I] + AFileName, FNls.Converter()));
       Exit;
     except
       on E: Exception do
@@ -763,7 +763,8 @@ end;
 procedure TDocument.PushLinkFile(const AFileName: string);
 begin
   try
-    FLexer.PushInput(TFileInput.Create(AFileName));
+    FLexer.PushInput(TFileInput.CreateDecoded(AFileName,
+      FNls.Converter()));
   except
     on E: Exception do
       RecordError('Cannot open link file ' + AFileName + ': ' +

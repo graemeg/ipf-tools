@@ -13,7 +13,7 @@ unit ipfinput;
 interface
 
 uses
-  SysUtils, Streams;
+  SysUtils, Streams, codepage;
 
 type
   TIpfInput = class
@@ -27,7 +27,9 @@ type
     function CurrentCol: Int; virtual; abstract;
   end;
 
-  { TIpfInput over an in-memory string. }
+  { TIpfInput over an in-memory string. AData is already Unicode
+    (UTF-8); use CreateDecoded for raw codepage bytes read from a
+    file, mirroring IpfFile's MBCS->Unicode read in the C++. }
   TStringInput = class(TIpfInput)
   private
     FData: string;
@@ -38,6 +40,10 @@ type
     FLastCol: Int;
   public
     constructor Create(const AData: string);
+    // Decodes AData from AConverter's codepage into Unicode first;
+    // a nil converter leaves the bytes untouched.
+    constructor CreateDecoded(const AData: string;
+      AConverter: TCodePage);
     function Get: Int32; override;
     procedure Unget(AByte: Int32); override;
     function CurrentLine: Int; override;
@@ -49,6 +55,8 @@ type
   TFileInput = class(TStringInput)
   public
     constructor Create(const APath: string);
+    constructor CreateDecoded(const APath: string;
+      AConverter: TCodePage);
   end;
 
 implementation
@@ -63,6 +71,34 @@ begin
   finally
     Reader.Free();
   end;
+end;
+
+constructor TFileInput.CreateDecoded(const APath: string;
+  AConverter: TCodePage);
+var
+  Reader: TStreamReader;
+begin
+  Reader := TStreamReader.Create(TFileInputStream.Create(APath));
+  try
+    inherited CreateDecoded(Reader.ReadAll(), AConverter);
+  finally
+    Reader.Free();
+  end;
+end;
+
+constructor TStringInput.CreateDecoded(const AData: string;
+  AConverter: TCodePage);
+begin
+  inherited Create();
+  if AConverter <> nil then
+    FData := AConverter.Decode(AData)
+  else
+    FData := AData;
+  FPos := 0;
+  FLine := 1;
+  FCol := 1;
+  FLastLine := 1;
+  FLastCol := 1;
 end;
 
 constructor TStringInput.Create(const AData: string);
