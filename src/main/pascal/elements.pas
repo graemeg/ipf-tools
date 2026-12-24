@@ -3703,6 +3703,30 @@ begin
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
+    begin
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
+    begin
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
+    begin
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
+    begin
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else
       Break;
   end;

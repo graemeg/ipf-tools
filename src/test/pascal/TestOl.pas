@@ -14,6 +14,7 @@ type
     procedure TestOrderedListParsesItems;
     procedure TestOrderedListEncodesNumbers;
     procedure TestOrderedListCompactFlag;
+    procedure TestNestedListsInOlLiParse;
     procedure TestNestedOrderedListUsesLetters;
     procedure TestOrderedListUnknownTagInListErrors;
   end;
@@ -103,6 +104,26 @@ begin
     ':h1. Heading' + #10 +
     ':ol compact.' + #10 +
     ':li. one' + #10 +
+    ':eol.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestOl.TestNestedListsInOlLiParse;
+var
+  D: TDocument;
+begin
+  // OlLi::parse uses parseBlock, so block lists may nest in :li.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ol.' + #10 +
+    ':li. outer' + #10 +
+    ':ul.' + #10 +
+    ':li. bullet' + #10 +
+    ':eul.' + #10 +
+    ':ol.' + #10 +
+    ':li. nested' + #10 +
+    ':eol.' + #10 +
     ':eol.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
