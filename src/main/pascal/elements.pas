@@ -1000,7 +1000,6 @@ type
     procedure TbBorder(ABottom: Boolean);
     procedure RowRule;
     function BorderChar(const AName: string): string;
-    function SpaceRun(ACount: Int): string;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int);
@@ -1257,6 +1256,50 @@ begin
   Result := ((B >= Ord('a')) and (B <= Ord('z'))) or
             ((B >= Ord('A')) and (B <= Ord('Z'))) or
             ((B >= Ord('0')) and (B <= Ord('9')));
+end;
+
+// Repeats ACh ACount times (table border fills, as in the C++
+// std::wstring( width, ch )).
+function CharRun(const ACh: string; ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ACh;
+end;
+
+// std::wcstoul( S, 0, 10 ) truncated to a byte: skips leading
+// whitespace, accepts an optional sign, takes the leading digit
+// run (0 when there is none); a negative value wraps modulo 256.
+function WcstoulByte(const S: string): Byte;
+var
+  I: Int;
+  Neg: Boolean;
+  Low: UInt64;
+begin
+  I := 0;
+  Neg := False;
+  while (I < Length(S)) and
+        ((OrdAt(S, I) = Ord(' ')) or (OrdAt(S, I) = Ord(#9)) or
+         (OrdAt(S, I) = Ord(#10)) or (OrdAt(S, I) = Ord(#13))) do
+    Inc(I);
+  if (I < Length(S)) and
+     ((OrdAt(S, I) = Ord('+')) or (OrdAt(S, I) = Ord('-'))) then
+  begin
+    Neg := OrdAt(S, I) = Ord('-');
+    Inc(I);
+  end;
+  Low := 0;
+  while (I < Length(S)) and (OrdAt(S, I) >= Ord('0')) and
+        (OrdAt(S, I) <= Ord('9')) do
+  begin
+    Low := (Low * 10 + UInt64(OrdAt(S, I) - Ord('0'))) mod 256;
+    Inc(I);
+  end;
+  if Neg then
+    Low := (256 - Low) mod 256;
+  Result := Byte(Low);
 end;
 
 // Intern each maximal run of word characters in a .nameit
@@ -7013,15 +7056,6 @@ begin
     Result := ' ';
 end;
 
-function TTable.SpaceRun(ACount: Int): string;
-var
-  I: Int;
-begin
-  Result := '';
-  for I := 1 to ACount do
-    Result := Result + ' ';
-end;
-
 constructor TTable.Create(AContext: IParseContext; AParent: TElement;
   ALine: Int; ACol: Int);
 begin
@@ -7039,7 +7073,6 @@ var
   Start: Int;
   Sep: Int;
   Part: string;
-  Number: UInt32;
   Total: Int;
   I: Int;
 begin
@@ -7051,24 +7084,24 @@ begin
       SplitAttribute(Tok.Text, Key, Value);
       if Key = 'cols' then
       begin
+        // As in the C++: split on ' ' and wcstoul every segment,
+        // including empty ones (double/trailing spaces add a
+        // 0-width column, non-numeric segments are 0).
         Start := 0;
-        while Start < Length(Value) do
+        while Start >= 0 do
         begin
           Sep := Pos(' ', Copy(Value, Start, Length(Value) - Start));
           if Sep < 0 then
           begin
             Part := Copy(Value, Start, Length(Value) - Start);
-            Start := Length(Value);
+            Start := -1;
           end
           else
           begin
             Part := Copy(Value, Start, Sep);
             Start := Start + Sep + 1;
           end;
-          if (Part <> '') and ParseUInt(Part, Number) then
-            FColWidths.Add(Byte(Number))
-          else
-            FContext.RecordError('Bad cols value at line ' + IntToStr(Tok.Line));
+          FColWidths.Add(WcstoulByte(Part));
         end;
       end
       else if Key = 'rules' then
@@ -7183,19 +7216,22 @@ begin
     begin
       Text1 := ' ';
       Text3 := ' ';
+      Ch := ' ';
       if (FRules and 2) <> 0 then
         Text2 := BorderChar('&bxv.');
     end;
     AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text1));
     for I := 0 to FColWidths.Count - 2 do
     begin
-      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
-        SpaceRun(FColWidths.Items[I])));
+      if FColWidths.Items[I] > 0 then
+        AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+          CharRun(Ch, FColWidths.Items[I])));
       AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text2));
     end;
     if FColWidths.Count > 0 then
-      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
-        SpaceRun(FColWidths.Items[FColWidths.Count - 1])));
+      if FColWidths.Items[FColWidths.Count - 1] > 0 then
+        AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+          CharRun(Ch, FColWidths.Items[FColWidths.Count - 1])));
     if FFrame <> 0 then
       AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text3));
   end;
@@ -7249,13 +7285,15 @@ begin
     AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text1));
     for I := 0 to FColWidths.Count - 2 do
     begin
-      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
-        SpaceRun(FColWidths.Items[I])));
+      if FColWidths.Items[I] > 0 then
+        AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+          CharRun(Ch, FColWidths.Items[I])));
       AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text2));
     end;
     if FColWidths.Count > 0 then
-      AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
-        SpaceRun(FColWidths.Items[FColWidths.Count - 1])));
+      if FColWidths.Items[FColWidths.Count - 1] > 0 then
+        AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
+          CharRun(Ch, FColWidths.Items[FColWidths.Count - 1])));
     AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, Text3));
   end;
   AppendChild(TBrCmd.Create(FContext, Self, FLine, FCol));
@@ -7279,11 +7317,35 @@ begin
     else if Tok.Kind = ttCommand then
     begin
       if Tok.CmdId = cmdNameit then
-        FContext.DefineNameit(Tok.Text)
-      else if Tok.CmdId <> cmdComment then
+      begin
+        FContext.DefineNameit(Tok.Text);
+        Tok := FContext.NextToken();
+      end
+      else if Tok.CmdId = cmdComment then
+        Tok := FContext.NextToken()
+      else if Tok.CmdId = cmdBreak then
+      begin
+        Child := TBrCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+      end
+      else if Tok.CmdId = cmdCenter then
+      begin
+        Child := TCeCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+      end
+      else if Tok.CmdId = cmdImbed then
+      begin
+        FContext.PushImbed(Tok.Text);
+        Tok := FContext.NextToken();
+      end
+      else
+      begin
         FContext.RecordError('Command not allowed in table at line ' +
           IntToStr(Tok.Line));
-      Tok := FContext.NextToken();
+        Tok := FContext.NextToken();
+      end;
     end
     else if Tok.Kind = ttTag then
     begin
@@ -7303,7 +7365,7 @@ begin
       begin
         FContext.RecordError('Tag not allowed in table at line ' +
           IntToStr(Tok.Line));
-        Tok := FContext.NextToken();
+        Tok := SkipAttributes();
       end;
     end
     else
@@ -7402,6 +7464,7 @@ var
   Data: TList<TElement>;
   J: Int;
   ColEl: TTableCol;
+  Child: TElement;
 begin
   Tok := SkipAttributes();
   ColCount := 0;
@@ -7423,11 +7486,35 @@ begin
     else if Tok.Kind = ttCommand then
     begin
       if Tok.CmdId = cmdNameit then
-        FContext.DefineNameit(Tok.Text)
-      else if Tok.CmdId <> cmdComment then
+      begin
+        FContext.DefineNameit(Tok.Text);
+        Tok := FContext.NextToken();
+      end
+      else if Tok.CmdId = cmdComment then
+        Tok := FContext.NextToken()
+      else if Tok.CmdId = cmdBreak then
+      begin
+        Child := TBrCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+      end
+      else if Tok.CmdId = cmdCenter then
+      begin
+        Child := TCeCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+      end
+      else if Tok.CmdId = cmdImbed then
+      begin
+        FContext.PushImbed(Tok.Text);
+        Tok := FContext.NextToken();
+      end
+      else
+      begin
         FContext.RecordError('Command not allowed in row at line ' +
           IntToStr(Tok.Line));
-      Tok := FContext.NextToken();
+        Tok := FContext.NextToken();
+      end;
     end
     else if Tok.Kind = ttTag then
     begin
@@ -7455,7 +7542,7 @@ begin
       begin
         FContext.RecordError('Tag not allowed in row at line ' +
           IntToStr(Tok.Line));
-        Tok := FContext.NextToken();
+        Tok := SkipAttributes();
       end;
     end
     else
@@ -7489,7 +7576,7 @@ begin
         for J := 0 to Data.Count - 1 do
           AppendChild(Data.Items[J]);
       end
-      else
+      else if FColWidths.Items[Col] > 0 then
         AppendChild(TTextWord.Create(FContext, Self, FLine, FCol,
           SpaceRun(FColWidths.Items[Col])));
       if Col < FColWidths.Count - 1 then
@@ -7579,7 +7666,8 @@ end;
 
 function TBrCmd.Parse(ATok: TToken): TToken;
 begin
-  Result := SkipAttributes();
+  // BrCmd::parse: just the next token (a .br has no attributes).
+  Result := FContext.NextToken();
 end;
 
 procedure TBrCmd.BuildText(ACell: TCell);
@@ -7741,8 +7829,9 @@ begin
               Tok.Col, SpaceRun(Spaces)));
           StartNewLine(Spaces, CellLine);
         end;
-        AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
-          Tok.Col, Text));
+        if TextSize > 0 then
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, Text));
         Spaces := Spaces - TextSize;
         if (TextSize < FColWidth) and (NextIsPunct or (Tok.Kind = ttPunctuation)) then
           Inc(Spaces);
@@ -7772,7 +7861,12 @@ begin
         Continue;
       end;
       Text := Ch;
-      Tok := GatherCompound(FContext.NextToken(), Text, NextIsPunct);
+      // A punct entity stands alone; the C++ skips compound
+      // gathering when the entity char is punctuation.
+      if IsPunctByte(OrdAt(Ch, 0)) then
+        Tok := FContext.NextToken()
+      else
+        Tok := GatherCompound(FContext.NextToken(), Text, NextIsPunct);
       TextSize := Length(Text);
       if InLines then
       begin
@@ -7806,8 +7900,9 @@ begin
               Tok.Col, SpaceRun(Spaces)));
           StartNewLine(Spaces, CellLine);
         end;
-        AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
-          Tok.Col, Text));
+        if TextSize > 0 then
+          AppendToCurrent(TTextWord.Create(FContext, Self, Tok.Line,
+            Tok.Col, Text));
         Spaces := Spaces - TextSize;
         if (TextSize < FColWidth) and (NextIsPunct or (Tok.Kind = ttPunctuation)) then
           Inc(Spaces);
@@ -7890,11 +7985,35 @@ begin
     else if Tok.Kind = ttCommand then
     begin
       if Tok.CmdId = cmdNameit then
-        FContext.DefineNameit(Tok.Text)
-      else if Tok.CmdId <> cmdComment then
+      begin
+        FContext.DefineNameit(Tok.Text);
+        Tok := FContext.NextToken();
+      end
+      else if Tok.CmdId = cmdComment then
+        Tok := FContext.NextToken()
+      else if Tok.CmdId = cmdBreak then
+      begin
+        Child := TBrCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+      end
+      else if Tok.CmdId = cmdCenter then
+      begin
+        Child := TCeCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+        AppendChild(Child);
+        Tok := Child.Parse(Tok);
+      end
+      else if Tok.CmdId = cmdImbed then
+      begin
+        FContext.PushImbed(Tok.Text);
+        Tok := FContext.NextToken();
+      end
+      else
+      begin
         FContext.RecordError('Command not allowed in table cell at line ' +
           IntToStr(Tok.Line));
-      Tok := FContext.NextToken();
+        Tok := FContext.NextToken();
+      end;
     end
     else if Tok.Kind = ttTag then
     begin
