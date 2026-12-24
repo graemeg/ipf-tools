@@ -3,7 +3,7 @@ unit TestCell;
 interface
 
 uses
-  SysUtils, blaise.testing, cell, outbuffer;
+  SysUtils, blaise.testing, cell, outbuffer, codepage;
 
 type
   TTestCell = class(TTestCase)
@@ -16,6 +16,8 @@ type
     procedure TestWriteLayout;
     procedure TestWriteEmptyLocalDictionary;
     procedure TestEnsureNonEmptyAddsSpace;
+    procedure TestAddTextConvertsWithConverter;
+    procedure TestEncodedLengthWithoutConverter;
   end;
 
 implementation
@@ -143,6 +145,38 @@ begin
   AssertEquals(0, OrdAt(S, 5)); // dictCount
   AssertEquals(1, OrdAt(S, 6)); // textCount
   AssertEquals($FE, OrdAt(S, 8));
+end;
+
+procedure TTestCell.TestAddTextConvertsWithConverter;
+var
+  C: TCell;
+  Cp: TCodePage;
+begin
+  C := TCell.Create(245);
+  Cp := CodePageForName('ibm850');
+  try
+    C.SetConverter(Cp);
+    AssertEquals(1, C.EncodedLength('é'));
+    AssertEquals(1, C.EncodedLength('€'));  // unmappable: one subchar
+    C.AddText('café');
+    C.AddText('€');
+    AssertEquals(5, C.TextCount());
+    AssertEquals(Ord('c'), OrdAt(C.EncodedText, 0));
+    AssertEquals($82, OrdAt(C.EncodedText, 3));  // é in CP850
+    AssertEquals($7F, OrdAt(C.EncodedText, 4));  // subchar
+  finally
+    Cp.Free();
+  end;
+end;
+
+procedure TTestCell.TestEncodedLengthWithoutConverter;
+var
+  C: TCell;
+begin
+  C := TCell.Create(245);
+  AssertEquals(2, C.EncodedLength('ab'));
+  C.AddText('é');
+  AssertEquals(2, C.TextCount());  // raw UTF-8 bytes, no conversion
 end;
 
 procedure TTestCell.TestEnsureNonEmptyAddsSpace;

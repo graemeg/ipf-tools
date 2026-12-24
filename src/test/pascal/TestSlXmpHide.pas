@@ -17,6 +17,7 @@ type
     procedure TestParmlInSlLiParses;
     procedure TestXmpEncodesMonospaced;
     procedure TestHideEncodesKeyPhrase;
+    procedure TestHideKeyPhraseConvertedToCodePage;
   end;
 
 implementation
@@ -160,6 +161,27 @@ begin
   AssertEquals($FF, CellByte(C, 11));
   AssertEquals(2, CellByte(C, 12));
   AssertEquals($18, CellByte(C, 13));
+end;
+
+procedure TTestSlXmpHide.TestHideKeyPhraseConvertedToCodePage;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // Default locale converter is ibm850: 'café' encodes as c a f $82.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide key=café. x :ehide.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(6, CellByte(C, 1));  // size: 4 key bytes + 2
+  AssertEquals($17, CellByte(C, 2));
+  AssertEquals(Ord('c'), CellByte(C, 3));
+  AssertEquals(Ord('a'), CellByte(C, 4));
+  AssertEquals(Ord('f'), CellByte(C, 5));
+  AssertEquals($82, CellByte(C, 6));
 end;
 
 end.

@@ -16,7 +16,7 @@ unit cell;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer;
+  SysUtils, Generics.Collections, outbuffer, codepage;
 
 const
   CellEndParagraph = $FA;
@@ -42,12 +42,18 @@ type
     FElements: TList<IBuildable>;
     FMaxDictSize: Int;
     FIndex: Int;
+    FConverter: TCodePage;
   public
     constructor Create(AMaxDictSize: Int);
+    // Installs the output code page (OutFile::wtomb_string in C++);
+    // AddText converts Unicode through it. Nil keeps raw bytes.
+    procedure SetConverter(AConverter: TCodePage);
     procedure AddByte(B: Byte);
     procedure AddWord(W: UInt16);
     procedure AddDWord(D: UInt32);
     procedure AddText(const S: string);
+    // Encoded byte count of S (Length after conversion).
+    function EncodedLength(const S: string): Int;
     // Position relative to AStart (default 0): data written since AStart.
     function GetPos(AStart: Int = 0): Int;
     procedure UpdateByte(APos: Int; B: Byte);
@@ -108,12 +114,31 @@ begin
   AddByte(Byte((D shr 24) and $FF));
 end;
 
+procedure TCell.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
 procedure TCell.AddText(const S: string);
 var
   B: Byte;
 begin
-  for B in S do
-    AddByte(B);
+  if FConverter <> nil then
+  begin
+    for B in FConverter.Convert(S) do
+      AddByte(B);
+  end
+  else
+    for B in S do
+      AddByte(B);
+end;
+
+function TCell.EncodedLength(const S: string): Int;
+begin
+  if FConverter <> nil then
+    Result := Length(FConverter.Convert(S))
+  else
+    Result := Length(S);
 end;
 
 function TCell.GetPos(AStart: Int = 0): Int;

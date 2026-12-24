@@ -2086,7 +2086,7 @@ begin
     else
       ACell.AddByte($1F);
     ACell.AddByte(FContext.ExtFileIndex(FDatabase));
-    ACell.AddByte(Byte(Length(RefId)));
+    ACell.AddByte(Byte(ACell.EncodedLength(RefId)));
     if HotspotDefined(FHypergraphic) then
       AddHotspot(ACell);
     ACell.AddText(RefId);

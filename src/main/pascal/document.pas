@@ -786,6 +786,7 @@ end;
 function TDocument.CreateCell: TCell;
 begin
   Result := TCell.Create(FHeader.MaxLocalIndex);
+  Result.SetConverter(FNls.Converter());
   Result.SetIndex(FCells.Count);
   FCells.Add(Result);
 end;
