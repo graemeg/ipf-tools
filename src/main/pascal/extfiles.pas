@@ -14,16 +14,19 @@ unit extfiles;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer;
+  SysUtils, Generics.Collections, outbuffer, codepage;
 
 type
   TExternalFiles = class
   private
     FNames: TList<string>;
     FBytes: UInt32;
+    FConverter: TCodePage;
     function FindPosition(const AName: string): Int;
+    function ConvertText(const S: string): string;
   public
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     // Adds AName in sorted order; True when registered (including
     // duplicates), False when the 255-entry limit is reached.
     function AddFile(const AName: string): Boolean;
@@ -110,6 +113,19 @@ begin
   Result := FBytes;
 end;
 
+procedure TExternalFiles.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TExternalFiles.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TExternalFiles.Write(AOut: TOutBuffer): UInt32;
 var
   I: Int;
@@ -120,7 +136,7 @@ begin
   Result := UInt32(AOut.Position());
   for I := 0 to FNames.Count - 1 do
   begin
-    Name := FNames.Items[I];
+    Name := ConvertText(FNames.Items[I]);
     if Length(Name) > 254 then
       Name := Copy(Name, 0, 254);
     AOut.PutByte(Byte(Length(Name) + 1));

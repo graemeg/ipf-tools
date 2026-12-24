@@ -12,7 +12,7 @@ unit index;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer, util;
+  SysUtils, Generics.Collections, outbuffer, util, codepage;
 
 type
   TIndexKind = (ikCmd, ikPrimary, ikSecondary);
@@ -35,8 +35,11 @@ type
     FGlobal: Boolean;
     FToc: UInt16;
     FSynonyms: TList<UInt32>;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     constructor Create(AKind: TIndexKind);
+    procedure SetConverter(AConverter: TCodePage);
     function Kind: TIndexKind;
     function Text: string;
     procedure SetText(const AText: string);
@@ -59,8 +62,11 @@ type
   private
     FWords: TList<string>;
     FOffset: UInt32;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     procedure Add(const AWord: string);
     function Location: UInt32;
     procedure Write(AOut: TOutBuffer);
@@ -160,6 +166,19 @@ begin
     Result := FText;
 end;
 
+procedure TIndexItem.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TIndexItem.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TIndexItem.Write(AOut: TOutBuffer): UInt32;
 var
   SortKey: string;
@@ -169,8 +188,8 @@ var
   I: Int;
   Flags: Byte;
 begin
-  SortKey := FSortKey;
-  Text := FText;
+  SortKey := ConvertText(FSortKey);
+  Text := ConvertText(FText);
   Length1 := 0;
   if FHasSortKey then
   begin
@@ -224,6 +243,19 @@ begin
   Result := FOffset;
 end;
 
+procedure TSynonym.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TSynonym.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 procedure TSynonym.Write(AOut: TOutBuffer);
 var
   I: Int;
@@ -233,11 +265,11 @@ begin
   FOffset := UInt32(AOut.Position());
   Size := 1;
   for I := 0 to FWords.Count - 1 do
-    Size := Size + Length(FWords.Items[I]);
+    Size := Size + Length(ConvertText(FWords.Items[I]));
   AOut.PutWord(UInt16(Size));
   for I := 0 to FWords.Count - 1 do
   begin
-    Word := FWords.Items[I];
+    Word := ConvertText(FWords.Items[I]);
     if Length(Word) > 255 then
       Word := Copy(Word, 0, 255);
     AOut.PutByte(Byte(Length(Word)));

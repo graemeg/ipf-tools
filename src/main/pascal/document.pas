@@ -1203,7 +1203,10 @@ begin
     Keys.Items[J + 1] := Temp;
   end;
   for I := 0 to Keys.Count - 1 do
+  begin
+    FSynonyms.Items[Keys.Items[I]].SetConverter(FNls.Converter());
     FSynonyms.Items[Keys.Items[I]].Write(AOut);
+  end;
 end;
 
 function TDocument.WriteIndex(AOut: TOutBuffer): UInt32;
@@ -1248,6 +1251,7 @@ begin
       else
         RecordError('Unknown synonym root ' + Roots.Items[K]);
     end;
+    FIndexList.Items[I].Item().SetConverter(FNls.Converter());
     FHeader.IndexSize := FHeader.IndexSize +
       FIndexList.Items[I].Item().Write(AOut);
     if FIndexList.Items[I].Item().IsGlobal() then
@@ -1266,8 +1270,11 @@ begin
       Secondaries.Items[K + 1] := TempItem;
     end;
     for J := 0 to Secondaries.Count - 1 do
+    begin
+      Secondaries.Items[J].SetConverter(FNls.Converter());
       FHeader.IndexSize := FHeader.IndexSize +
         Secondaries.Items[J].Write(AOut);
+    end;
     FHeader.IndexCount := FHeader.IndexCount +
       UInt16(1 + Secondaries.Count);
   end;
@@ -1298,8 +1305,11 @@ begin
   FHeader.IcmdCount := 0;
   FHeader.IcmdSize := 0;
   for I := 0 to FIcmdList.Count - 1 do
+  begin
+    FIcmdList.Items[I].Item().SetConverter(FNls.Converter());
     FHeader.IcmdSize := FHeader.IcmdSize +
       FIcmdList.Items[I].Item().Write(AOut);
+  end;
   FHeader.IcmdCount := UInt16(FIcmdList.Count);
 end;
 
@@ -1312,6 +1322,16 @@ var
 begin
   if not FBuilt then
     raise Exception.Create('TDocument.Write called before Build');
+  // Install the locale converter on every string-writing table
+  // before any of them are serialized.
+  FHeader.SetConverter(FNls.Converter());
+  FStrings.SetConverter(FNls.Converter());
+  FExtFiles.SetConverter(FNls.Converter());
+  FFonts.SetConverter(FNls.Converter());
+  FControls.SetConverter(FNls.Converter());
+  FDict.SetConverter(FNls.Converter());
+  for I := 0 to FPages.Count - 1 do
+    FPages.Items[I].SetConverter(FNls.Converter());
   TocOffsets := TList<UInt32>.Create();
   CellOffsets := TList<UInt32>.Create();
   FHeader.WriteTo(AOut);

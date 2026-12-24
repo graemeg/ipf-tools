@@ -29,6 +29,7 @@ type
     procedure TestWriteNoSearchTableWhenDisabled;
     procedure TestWriteDictContainsWords;
     procedure TestBuildNestedHeadingHasChildrenFlag;
+    procedure TestWriteConvertsHeaderAndPageTitles;
   end;
 
 implementation
@@ -381,6 +382,35 @@ begin
   AssertEquals(3, D.PageCount());
   AssertEquals(128, Ord(D.PageAt(2).TocFlags()) and $80);
   AssertEquals(0, Ord(D.PageAt(0).TocFlags()) and $80);
+end;
+
+procedure TTestBuildWrite.TestWriteConvertsHeaderAndPageTitles;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+  I: Int;
+  Found82: Int;
+begin
+  // Default locale converter is ibm850: 'é' -> $82 in both the
+  // :title header title and the :h1 page title (TOC entry).
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':title.Café' + #10 +
+    ':h1. Café' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  try
+    D.Write(Buf);
+    Data := Buf.ToString();
+    Found82 := 0;
+    for I := 0 to Length(Data) - 1 do
+      if OrdAt(Data, I) = $82 then
+        Inc(Found82);
+    AssertTrue('header and page titles both converted', Found82 >= 2);
+  finally
+    Buf.Free();
+  end;
 end;
 
 end.

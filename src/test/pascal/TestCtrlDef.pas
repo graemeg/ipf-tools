@@ -13,6 +13,7 @@ type
   published
     procedure TestCtrlDefParsesButtonAndGroup;
     procedure TestControlsWriteLayout;
+    procedure TestControlsWriteConvertsButtonText;
     procedure TestPredefinedButtonsAndCoverpage;
     procedure TestDuplicateGroupIdRecordsError;
     procedure TestPredefinedPButtonIdRejected;
@@ -93,6 +94,30 @@ begin
   AssertEquals(7, ByteAt(Data, Off + 21));
   AssertEquals(0, ByteAt(Data, Off + 22));
   AssertEquals(23, D.ExtHeader().CtrlSize);
+end;
+
+procedure TTestCtrlDef.TestControlsWriteConvertsButtonText;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+  Off: Int;
+begin
+  // Default locale converter is ibm850: 'café' -> c a f $82.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':ctrldef.' + #10 +
+    ':pbutton id=HELP res=100 text=café.' + #10 +
+    ':ctrl ctrlid=MAIN controls="ESC HELP".' + #10 +
+    ':ectrldef.' + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  Data := Buf.ToString();
+  Off := Int(D.ExtHeader().CtrlOffset);
+  AssertEquals(4, ByteAt(Data, Off + 12));
+  AssertEquals(Ord('c'), ByteAt(Data, Off + 13));
+  AssertEquals($82, ByteAt(Data, Off + 16));
 end;
 
 procedure TTestCtrlDef.TestPredefinedButtonsAndCoverpage;

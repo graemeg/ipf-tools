@@ -23,7 +23,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls,
-  util, outbuffer, index, controls, strings;
+  util, outbuffer, index, controls, strings, codepage;
 
 type
   TPage = class;
@@ -1079,6 +1079,8 @@ type
     FElements: TList<TElement>;
     FCells: TList<UInt16>;
     FCurrentCell: TCell;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     constructor Create(AHead: TElement; AContext: IParseContext);
     property Head: TElement read FHead;
@@ -1086,6 +1088,7 @@ type
     procedure SetIndex(AIndex: Int);
     function Title: string;
     procedure SetTitle(const ATitle: string);
+    procedure SetConverter(AConverter: TCodePage);
     function TocFlags: Byte;
     procedure SetTocFlags(AFlags: Byte);
     function Extended: Boolean;
@@ -7994,6 +7997,19 @@ begin
   FTitle := ATitle;
 end;
 
+procedure TPage.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TPage.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TPage.TocFlags: Byte;
 begin
   Result := FTocFlags;
@@ -8148,7 +8164,7 @@ begin
   for I := 0 to FCells.Count - 1 do
     AOut.PutWord(FCells.Items[I]);
   if FTitle <> '' then
-    AOut.PutString(FTitle);
+    AOut.PutString(ConvertText(FTitle));
 end;
 
 end.

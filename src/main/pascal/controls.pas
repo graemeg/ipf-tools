@@ -12,7 +12,7 @@ unit controls;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer;
+  SysUtils, Generics.Collections, outbuffer, codepage;
 
 type
   // One :pbutton definition. Written as a type word (1), the
@@ -23,12 +23,15 @@ type
     FRes: UInt16;
     FText: string;
     FIndex: UInt16;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     constructor Create(const AId: string; ARes: UInt16;
       const AText: string);
     function Id: string;
     function Index: UInt16;
     procedure SetIndex(AIndex: UInt16);
+    procedure SetConverter(AConverter: TCodePage);
     function Write(AOut: TOutBuffer): UInt32;
   end;
 
@@ -55,8 +58,10 @@ type
     FGroups: TList<TControlGroup>;
     FBytes: UInt32;
     FCoverGroup: UInt16;
+    FConverter: TCodePage;
   public
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     procedure AddButton(ABtn: TControlButton);
     procedure AddGroup(AGrp: TControlGroup);
     function GetButtonById(const AId: string): TControlButton;
@@ -96,11 +101,24 @@ begin
   FIndex := AIndex;
 end;
 
+procedure TControlButton.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TControlButton.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TControlButton.Write(AOut: TOutBuffer): UInt32;
 var
   Text: string;
 begin
-  Text := FText;
+  Text := ConvertText(FText);
   if Length(Text) > 255 then
     Text := Copy(Text, 0, 255);
   AOut.PutWord(1);
@@ -189,6 +207,11 @@ begin
   Result := nil;
 end;
 
+procedure TControls.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
 procedure TControls.SetCover(ACover: UInt16);
 begin
   FCoverGroup := ACover;
@@ -225,7 +248,10 @@ begin
   AOut.PutWord(FCoverGroup);
   AOut.PutWord(0);
   for I := 0 to FButtons.Count - 1 do
+  begin
+    FButtons.Items[I].SetConverter(FConverter);
     FBytes := FBytes + FButtons.Items[I].Write(AOut);
+  end;
   for I := 0 to FGroups.Count - 1 do
     FBytes := FBytes + FGroups.Items[I].Write(AOut);
   Result := UInt32(Start);

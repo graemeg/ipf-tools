@@ -14,6 +14,7 @@ type
     procedure TestI1ParsesText;
     procedure TestI2AttachesAsSecondary;
     procedure TestIndexWritesPrimaryEntry;
+    procedure TestIndexWritesConvertedText;
     procedure TestIcmdWritesSection;
     procedure TestIsynRootAddsSynonymOffset;
   end;
@@ -86,6 +87,34 @@ begin
     AssertEquals(0, OrdAt(Data, Off + 3));
     AssertEquals(Ord('A'), OrdAt(Data, Off + 5));
     AssertEquals(Ord('e'), OrdAt(Data, Off + 9));
+  finally
+    OutBuf.Free();
+  end;
+end;
+
+procedure TTestIndex.TestIndexWritesConvertedText;
+var
+  D: TDocument;
+  OutBuf: TOutBuffer;
+  Off: Int;
+  Data: string;
+begin
+  // Default locale converter is ibm850: 'café' -> c a f $82.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=5. Heading' + #10 +
+    ':i1. café' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  OutBuf := TOutBuffer.Create();
+  try
+    D.Write(OutBuf);
+    Data := OutBuf.ToString();
+    Off := Int(D.Header().IndexOffset);
+    // hdrsize 4 (encoded text length, no sort key), flags,
+    // synonymCount, toc word, then 'c','a','f',$82.
+    AssertEquals(4, OrdAt(Data, Off));
+    AssertEquals(Ord('c'), OrdAt(Data, Off + 5));
+    AssertEquals($82, OrdAt(Data, Off + 8));
   finally
     OutBuf.Free();
   end;

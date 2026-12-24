@@ -15,7 +15,7 @@ unit fonts;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer;
+  SysUtils, Generics.Collections, outbuffer, codepage;
 
 type
   TFontCollection = class
@@ -24,8 +24,11 @@ type
     FHeights: TList<UInt16>;
     FWidths: TList<UInt16>;
     FCodePages: TList<UInt16>;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     // Returns the index of the font in the list (existing or new);
     // False when the 14-font limit is reached.
     function Add(const AFaceName: string; AHeight, AWidth,
@@ -77,6 +80,19 @@ end;
 
 // FontEntry::write: 33-byte NUL-padded face name, height, width,
 // codepage (height before width, as in the C++).
+procedure TFontCollection.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TFontCollection.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TFontCollection.Write(AOut: TOutBuffer): UInt32;
 var
   I: Int;
@@ -85,7 +101,7 @@ begin
   Result := UInt32(AOut.Position());
   for I := 0 to FNames.Count - 1 do
   begin
-    Name := FNames.Items[I];
+    Name := ConvertText(FNames.Items[I]);
     if Length(Name) > 32 then
       Name := Copy(Name, 0, 32);
     AOut.PutString(Name);

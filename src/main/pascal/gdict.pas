@@ -16,16 +16,19 @@ unit gdict;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer, fts;
+  SysUtils, Generics.Collections, outbuffer, fts, codepage;
 
 type
   TGDictWord = class
   private
     FFts: TFTSElement;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     Text: string;
     Index: UInt16;
     constructor Create(const AText: string);
+    procedure SetConverter(AConverter: TCodePage);
     // Negative when Self sorts before Other: case-insensitive first,
     // then case-sensitive, mirroring wstricmp + wcscmp.
     function CompareTo(const Other: TGDictWord): Int;
@@ -46,9 +49,11 @@ type
     FWords: TList<TGDictWord>;
     FBytes: UInt32;
     FFtsBytes: UInt32;
+    FConverter: TCodePage;
     function FindPosition(const AText: string): Int;
   public
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     // Inserts AText in sorted order; returns the existing word when an
     // exact duplicate is already present.
     function Insert(const AText: string): TGDictWord;
@@ -120,17 +125,32 @@ begin
   Result := CompareTextTo(Other.Text);
 end;
 
+procedure TGDictWord.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TGDictWord.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TGDictWord.WriteWord(AOut: TOutBuffer): UInt32;
 var
+  Encoded: string;
   TextLen: Int;
 begin
-  TextLen := Length(Text);
+  Encoded := ConvertText(Text);
+  TextLen := Length(Encoded);
   if TextLen > 254 then
     TextLen := 254;
   Result := UInt32(TextLen + 1);
   AOut.PutByte(Byte(Result));
   if TextLen > 0 then
-    AOut.PutString(Copy(Text, 0, TextLen));
+    AOut.PutString(Copy(Encoded, 0, TextLen));
 end;
 
 constructor TGlobalDictionary.Create;
@@ -231,13 +251,21 @@ begin
   Result := FBytes;
 end;
 
+procedure TGlobalDictionary.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
 function TGlobalDictionary.Write(AOut: TOutBuffer): UInt32;
 var
   I: Int;
 begin
   Result := UInt32(AOut.Position());
   for I := 0 to FWords.Count - 1 do
+  begin
+    FWords.Items[I].SetConverter(FConverter);
     FBytes := FBytes + FWords.Items[I].WriteWord(AOut);
+  end;
 end;
 
 function TGlobalDictionary.BuildFts: Boolean;

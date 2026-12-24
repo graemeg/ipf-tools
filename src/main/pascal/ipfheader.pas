@@ -11,7 +11,7 @@ unit ipfheader;
 interface
 
 uses
-  SysUtils, outbuffer;
+  SysUtils, outbuffer, codepage;
 
 const
   TitleSize = 48;
@@ -24,6 +24,8 @@ type
   private
     FId: array[0..2] of Byte;
     FTitle: string;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     Flags: Byte;
     HdrSize: UInt16;
@@ -56,6 +58,7 @@ type
     NlsSize: UInt32;
     ExtOffset: UInt32;
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     function Size: Int;
     function IdByte(I: Int): Byte;
     property Title: string read FTitle write FTitle;
@@ -109,6 +112,19 @@ begin
   Result := FId[I];
 end;
 
+procedure TIpfHeader.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TIpfHeader.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 procedure TIpfHeader.WriteTo(AOut: TOutBuffer);
 var
   I: Int;
@@ -148,11 +164,11 @@ begin
   AOut.PutDWord(NlsSize);
   AOut.PutDWord(ExtOffset);
   AOut.PutZeros(12);
-  TitleLen := Length(FTitle);
+  TitleLen := Length(ConvertText(FTitle));
   if TitleLen > TitleSize then
     TitleLen := TitleSize;
   if TitleLen > 0 then
-    AOut.PutString(Copy(FTitle, 0, TitleLen));
+    AOut.PutString(Copy(ConvertText(FTitle), 0, TitleLen));
   AOut.PutZeros(TitleSize - TitleLen);
 end;
 

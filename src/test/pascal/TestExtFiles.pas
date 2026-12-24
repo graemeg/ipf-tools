@@ -3,7 +3,7 @@ unit TestExtFiles;
 interface
 
 uses
-  SysUtils, blaise.testing, extfiles, outbuffer;
+  SysUtils, blaise.testing, extfiles, outbuffer, codepage;
 
 type
   TTestExtFiles = class(TTestCase)
@@ -14,6 +14,7 @@ type
     procedure TestWriteEmptyReturnsZero;
     procedure TestWriteTruncatesLongNames;
     procedure TestTooManyFilesRejected;
+    procedure TestWriteConvertsWithConverter;
   end;
 
 implementation
@@ -107,6 +108,32 @@ begin
     AssertTrue(F.AddFile('file' + IntToStr(I) + '.hlp'));
   AssertTrue(not F.AddFile('one-too-many.hlp'));
   AssertEquals(255, F.Size());
+end;
+
+procedure TTestExtFiles.TestWriteConvertsWithConverter;
+var
+  F: TExternalFiles;
+  Buf: TOutBuffer;
+  Data: string;
+  Cp: TCodePage;
+begin
+  F := TExternalFiles.Create();
+  Cp := CodePageForName('ibm850');
+  try
+    F.SetConverter(Cp);
+    F.AddFile('café.hlp');
+    Buf := TOutBuffer.Create();
+    try
+      F.Write(Buf);
+      Data := Buf.ToString();
+      AssertEquals(9, OrdAt(Data, 0));  // 8 encoded bytes + 1
+      AssertEquals($82, OrdAt(Data, 4));  // é in CP850
+    finally
+      Buf.Free();
+    end;
+  finally
+    Cp.Free();
+  end;
 end;
 
 end.

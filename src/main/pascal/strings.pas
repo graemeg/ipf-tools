@@ -12,15 +12,18 @@ unit strings;
 interface
 
 uses
-  SysUtils, Generics.Collections, outbuffer;
+  SysUtils, Generics.Collections, outbuffer, codepage;
 
 type
   TStringTable = class
   private
     FTable: TList<string>;
     FBytes: UInt32;
+    FConverter: TCodePage;
+    function ConvertText(const S: string): string;
   public
     constructor Create;
+    procedure SetConverter(AConverter: TCodePage);
     procedure Add(const AString: string);
     function Size: UInt32;
     // Returns 0 when the table is empty, otherwise the offset.
@@ -46,6 +49,19 @@ begin
   Result := FBytes;
 end;
 
+procedure TStringTable.SetConverter(AConverter: TCodePage);
+begin
+  FConverter := AConverter;
+end;
+
+function TStringTable.ConvertText(const S: string): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.Convert(S)
+  else
+    Result := S;
+end;
+
 function TStringTable.Write(AOut: TOutBuffer): UInt32;
 var
   I: Int;
@@ -56,7 +72,7 @@ begin
   Result := UInt32(AOut.Position());
   for I := 0 to FTable.Count - 1 do
   begin
-    Text := FTable.Items[I];
+    Text := ConvertText(FTable.Items[I]);
     if Length(Text) > 254 then
       Text := Copy(Text, 0, 254);
     AOut.PutByte(Byte(Length(Text) + 1));

@@ -3,7 +3,7 @@ unit TestGDict;
 interface
 
 uses
-  SysUtils, blaise.testing, gdict, outbuffer;
+  SysUtils, blaise.testing, gdict, outbuffer, codepage;
 
 type
   TTestGDict = class(TTestCase)
@@ -16,6 +16,7 @@ type
     procedure TestWriteWordLayout;
     procedure TestWriteWordTruncatesLongWord;
     procedure TestWriteWritesAllWordsInOrder;
+    procedure TestWriteWordConvertsWithConverter;
   end;
 
 implementation
@@ -144,6 +145,33 @@ begin
   AssertEquals(2, OrdAt(S, 2));
   AssertEquals(Ord('b'), OrdAt(S, 3));
   AssertEquals(4, D.Length());
+end;
+
+procedure TTestGDict.TestWriteWordConvertsWithConverter;
+var
+  D: TGlobalDictionary;
+  B: TOutBuffer;
+  S: string;
+  Cp: TCodePage;
+begin
+  D := TGlobalDictionary.Create;
+  Cp := CodePageForName('ibm850');
+  try
+    D.SetConverter(Cp);
+    D.Insert('café');
+    B := TOutBuffer.Create;
+    try
+      D.Write(B);
+      S := B.ToString();
+      AssertEquals(5, Length(S));  // length byte + 4 encoded bytes
+      AssertEquals(5, OrdAt(S, 0));  // length incl. itself
+      AssertEquals($82, OrdAt(S, 4));  // é in CP850
+    finally
+      B.Free();
+    end;
+  finally
+    Cp.Free();
+  end;
 end;
 
 end.
