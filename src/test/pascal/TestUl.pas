@@ -14,6 +14,7 @@ type
     procedure TestVeryCompactFlagParses;
     procedure TestUnknownFlagErrors;
     procedure TestAttributeErrors;
+    procedure TestNestedUlParses;
   end;
 
 implementation
@@ -63,6 +64,23 @@ begin
     ':eul.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestUl.TestNestedUlParses;
+var
+  D: TDocument;
+begin
+  // :ul nested in :li is legal (Ul::parse handles it), like :ol.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. outer' + #10 +
+    ':ul.' + #10 +
+    ':li. inner' + #10 +
+    ':eul.' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
 end;
 
 procedure TTestUl.TestAttributeErrors;

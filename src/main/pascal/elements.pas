@@ -3513,6 +3513,12 @@ begin
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
+    begin
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
       Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
