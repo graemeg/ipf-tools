@@ -15,6 +15,7 @@ type
     procedure TestOrderedListEncodesNumbers;
     procedure TestOrderedListCompactFlag;
     procedure TestNestedListsInOlLiParse;
+    procedure TestParmlInOlLiParses;
     procedure TestNestedOrderedListUsesLetters;
     procedure TestOrderedListUnknownTagInListErrors;
   end;
@@ -124,6 +125,22 @@ begin
     ':ol.' + #10 +
     ':li. nested' + #10 +
     ':eol.' + #10 +
+    ':eol.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestOl.TestParmlInOlLiParses;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ol.' + #10 +
+    ':li. outer' + #10 +
+    ':parml.' + #10 +
+    ':pt. item' + #10 +
+    ':eparml.' + #10 +
     ':eol.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());

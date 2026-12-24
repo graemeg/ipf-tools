@@ -14,6 +14,7 @@ type
     procedure TestSimpleListParsesItems;
     procedure TestSimpleListEncoding;
     procedure TestSimpleListCompactUsesLineBreak;
+    procedure TestParmlInSlLiParses;
     procedure TestXmpEncodesMonospaced;
     procedure TestHideEncodesKeyPhrase;
   end;
@@ -99,6 +100,22 @@ begin
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
   AssertEquals($FD, CellByte(C, 4));
+end;
+
+procedure TTestSlXmpHide.TestParmlInSlLiParses;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':li. outer' + #10 +
+    ':parml.' + #10 +
+    ':pt. item' + #10 +
+    ':eparml.' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
 end;
 
 procedure TTestSlXmpHide.TestXmpEncodesMonospaced;
