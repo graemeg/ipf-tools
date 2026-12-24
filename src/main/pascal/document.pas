@@ -174,6 +174,7 @@ type
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
+    function UlBullet(ALevel: Int): string;
     function AddFont(const AFaceName: string; AHeight, AWidth,
       ACodePage: UInt16): Byte;
     procedure AddIndex(AItem: TElement);
@@ -795,6 +796,11 @@ end;
 function TDocument.OLChars: string;
 begin
   Result := FNls.OLChars();
+end;
+
+function TDocument.UlBullet(ALevel: Int): string;
+begin
+  Result := FNls.UlBullet(ALevel);
 end;
 
 function TDocument.NoteText: string;

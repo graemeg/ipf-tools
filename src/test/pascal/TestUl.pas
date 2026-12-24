@@ -3,7 +3,7 @@ unit TestUl;
 interface
 
 uses
-  SysUtils, blaise.testing, document;
+  SysUtils, blaise.testing, document, cell;
 
 type
   TTestUl = class(TTestCase)
@@ -16,6 +16,10 @@ type
     procedure TestAttributeErrors;
     procedure TestNestedUlParses;
     procedure TestNestedSlParmlInUlLiParse;
+    procedure TestLiEmitsLevelZeroBullet;
+    procedure TestNestedLiEmitsLevelOneBullet;
+    procedure TestCompactLiEmitsLineBreak;
+    procedure TestPlainLiEmitsEndParagraph;
   end;
 
 implementation
@@ -115,6 +119,101 @@ begin
     ':eul.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+function FindByte(const Data: string; AByte: Byte): Int;
+var
+  I: Int;
+begin
+  Result := -1;
+  for I := 0 to Length(Data) - 1 do
+    if OrdAt(Data, I) = AByte then
+    begin
+      Result := I;
+      Exit;
+    end;
+end;
+
+procedure TTestUl.TestLiEmitsLevelZeroBullet;
+var
+  D: TDocument;
+  C: TCell;
+  Ld: Int;
+  Data: string;
+  I: Int;
+begin
+  // Default NLS ulItemId1 is '•' (single codepoint): the cell gets
+  // TOGGLE_SPACING, SPACE, TOGGLE_SPACING, then the bullet word.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. one' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue(D.Dict().FindIndex('•') >= 0);
+  C := D.CellAt(0);
+  Ld := Int(C.LDIndex(D.Dict().FindIndex('•')));
+  Data := C.EncodedText;
+  for I := 0 to Length(Data) - 5 do
+    if (OrdAt(Data, I) = CellToggleSpacing) and
+       (OrdAt(Data, I + 1) = CellSpace) and
+       (OrdAt(Data, I + 2) = CellToggleSpacing) and
+       (OrdAt(Data, I + 3) = Ld) and
+       (OrdAt(Data, I + 4) = 0) then
+      Exit;
+  AssertTrue('single-char bullet encoding not found in cell', False);
+end;
+
+procedure TTestUl.TestNestedLiEmitsLevelOneBullet;
+var
+  D: TDocument;
+begin
+  // Nested :ul cycles to ulItemId2 ('-' by default).
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. outer' + #10 +
+    ':ul.' + #10 +
+    ':li. inner' + #10 +
+    ':eul.' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue(D.Dict().FindIndex('•') >= 0);
+  AssertTrue(D.Dict().FindIndex('-') >= 0);
+end;
+
+procedure TTestUl.TestCompactLiEmitsLineBreak;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul compact.' + #10 +
+    ':li. one' + #10 +
+    ':li. two' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue('compact list emits a line break',
+    FindByte(D.CellAt(0).EncodedText, CellLineBreak) >= 0);
+end;
+
+procedure TTestUl.TestPlainLiEmitsEndParagraph;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. one' + #10 +
+    ':li. two' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue('plain list emits no line break',
+    FindByte(D.CellAt(0).EncodedText, CellLineBreak) < 0);
 end;
 
 end.

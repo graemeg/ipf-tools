@@ -68,6 +68,9 @@ type
     function CreateCell: TCell;
     // Ordered-list item letters (NLS olChars, default a-z).
     function OLChars: string;
+    // Unordered-list bullet for a nest level (NLS ulItemId1..3,
+    // cycled by level mod 3).
+    function UlBullet(ALevel: Int): string;
     // Callout labels from the NLS table (defaults end in '&colon.').
     function NoteText: string;
     function WarningText: string;
@@ -422,15 +425,27 @@ type
     FCompact: Boolean;
     FVeryCompact: Boolean;
     FEndUlSeen: Boolean;
+    FNestLevel: Int;
     function ParseAttributes: TToken; override;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; ANestLevel: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
 
   TUlLi = class(TTag)
+  private
+    FCompact: Boolean;
+    FLevel: Int;
+    FBulletText: string;
+    FSingleChar: Boolean;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; ANestLevel: Int; ACompact: Boolean);
     function Parse(ATok: TToken): TToken; override;
+    procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+      var AToggleSpacing: Boolean); override;
     procedure BuildText(ACell: TCell); override;
   end;
 
@@ -2945,7 +2960,7 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3244,7 +3259,7 @@ begin
           end;
         utUL:
           begin
-            Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+            Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3436,14 +3451,23 @@ begin
   Result := FContext.NextToken();
 end;
 
+constructor TUl.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; ANestLevel: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FNestLevel := ANestLevel;
+end;
+
 function TUl.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
   Child: TElement;
+  NeedLine: Boolean;
 begin
   FCompact := False;
   FVeryCompact := False;
   FEndUlSeen := False;
+  NeedLine := True;
   Tok := ParseAttributes();
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
@@ -3455,9 +3479,11 @@ begin
     case Tok.TagId of
       utLI:
         begin
-          Child := TUlLi.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TUlLi.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel, FVeryCompact or (FCompact and not NeedLine));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := False;
         end;
       utOL:
         begin
@@ -3518,7 +3544,8 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
+        FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -3546,14 +3573,61 @@ begin
   Result := Tok;
 end;
 
+constructor TUlLi.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; ANestLevel: Int; ACompact: Boolean);
+var
+  I: Int;
+  Leads: Int;
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FCompact := ACompact;
+  FLevel := ANestLevel;
+  FBulletText := AContext.UlBullet(ANestLevel);
+  // Length counts UTF-8 bytes; C++ compares wstring .size(), so a
+  // bullet is "single" when it is one codepoint, i.e. exactly one
+  // lead byte (byte < $80 or >= $C0).
+  Leads := 0;
+  for I := 0 to Length(FBulletText) - 1 do
+    if (OrdAt(FBulletText, I) < $80) or (OrdAt(FBulletText, I) >= $C0) then
+      Inc(Leads);
+  FSingleChar := Leads = 1;
+  AContext.AddToDict(FBulletText);
+end;
+
+procedure TUlLi.BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
+  var AToggleSpacing: Boolean);
+begin
+  ANeedNewCell := APage.AddTextToLD(FContext.GlobalIndex(FBulletText));
+  AToggleSpacing := False;
+end;
+
 procedure TUlLi.BuildText(ACell: TCell);
 begin
-  // The C++ UlLi inserts an Lm (indent 1) before its first
-  // paragraph; the margin escape stands in for that here.
+  // UlLi::parse children, in order: Lm(indent), P or BrCmd when
+  // compact, LiteralWhiteSpace + TextWord(bullet) when the bullet
+  // is a single character, then Lm(indent + 2). Indent is 1 at the
+  // top level (nested-list indents are not modelled), so the
+  // margins are 1 and 3.
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
   ACell.AddByte(1);
+  if FCompact then
+    ACell.AddByte(CellLineBreak)
+  else
+    ACell.AddByte(CellEndParagraph);
+  if FSingleChar then
+  begin
+    ACell.AddByte(CellToggleSpacing);
+    ACell.AddByte(CellSpace);
+  end;
+  if FSingleChar then
+    ACell.AddByte(CellToggleSpacing);
+  ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FBulletText)));
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(3);
 end;
 
 function TEndUl.Parse(ATok: TToken): TToken;
@@ -3720,7 +3794,7 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -3863,7 +3937,7 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3931,7 +4005,7 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -4309,7 +4383,7 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -4721,7 +4795,7 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -5122,7 +5196,7 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
