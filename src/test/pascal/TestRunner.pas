@@ -1,7 +1,7 @@
 program TestRunner;
 
 uses
-  SysUtils, blaise.testing, blaise.testing.runner.text, TestLexer, TestOutBuffer, TestGDict, TestCell, TestNls, TestDocument, TestBuildWrite, TestCompiler, TestOl, TestSlXmpHide, TestDl, TestParmlCallouts, TestFontColor, TestIndex, TestHdrefFig, TestCtrlDef, TestTable, TestDocProf, TestGNames, TestNt, TestDlHdDdf, TestCeCmd, TestArtwork, TestAcViewport, TestImbed, TestFts, TestExtFiles, TestBitmap, TestHpn, TestHn;
+  SysUtils, blaise.testing, blaise.testing.runner.text, TestLexer, TestOutBuffer, TestGDict, TestCell, TestNls, TestDocument, TestBuildWrite, TestCompiler, TestOl, TestSlXmpHide, TestDl, TestParmlCallouts, TestFontColor, TestIndex, TestHdrefFig, TestCtrlDef, TestTable, TestDocProf, TestGNames, TestNt, TestDlHdDdf, TestCeCmd, TestArtwork, TestAcViewport, TestImbed, TestFts, TestExtFiles, TestBitmap, TestHpn, TestHn, TestLink;
 
 begin
   RegisterTest(TTestLexer);
@@ -34,5 +34,6 @@ begin
   RegisterTest(TTestBitmap);
   RegisterTest(TTestHpn);
   RegisterTest(TTestHn);
+  RegisterTest(TTestLink);
   Halt(RunAll());
 end.

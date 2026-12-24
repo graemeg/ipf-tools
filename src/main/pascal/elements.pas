@@ -223,13 +223,60 @@ type
     procedure BuildText(ACell: TCell); override;
   end;
 
+  TLinkType = (ltTopic, ltFootnote, ltLaunch, ltInform);
+
   TLink = class(TTag)
   private
     FRefId: string;
     FRes: UInt16;
     FDatabase: string;
+    FObject: string;
+    FData: string;
+    FType: TLinkType;
+    // Window geometry (Link::_origin/_size in the C++). Position
+    // types: 0 = absolute char, 1 = relative percent, 2 = absolute
+    // pixel, 3 = absolute points, 4 = dynamic; dynamic values:
+    // left 1, right 2, top 4, bottom 8, center 16.
+    FXPosType: Int;
+    FXPos: UInt16;
+    FYPosType: Int;
+    FYPos: UInt16;
+    FWidthType: Int;
+    FWidth: UInt16;
+    FHeightType: Int;
+    FHeight: UInt16;
+    // Panel group id (Link::_group).
+    FGroup: UInt16;
+    // Style bits (Link::_style.attrs), as in THn.
+    FStyle: UInt16;
+    // Hypergraphic hotspot (Link::_hspot).
+    FHotX: UInt16;
+    FHotY: UInt16;
+    FHotCx: UInt16;
+    FHotCy: UInt16;
+    FDoGroup: Boolean;
+    FDoOrigin: Boolean;
+    FDoSize: Boolean;
+    FDoStyle: Boolean;
+    FAutomatic: Boolean;
+    FChild: Boolean;
+    FDependent: Boolean;
+    FSplit: Boolean;
+    FViewport: Boolean;
+    FNoElink: Boolean;
     FHypergraphic: Boolean;
     function ParseAttributes: TToken; override;
+    // Parses a numeric value with a c/%/x/p suffix (same layout
+    // as THn.ParseUnitValue).
+    function ParseUnitValue(const AValue: string; var ANumber: UInt32;
+      var AType: Int): Boolean;
+    function HotspotDefined(AHypergraphic: Boolean): Boolean;
+    function HotspotSize: Int;
+    procedure AddHotspot(ACell: TCell);
+    procedure DoTopic(ACell: TCell);
+    procedure DoFootnote(ACell: TCell);
+    procedure DoLaunch(ACell: TCell);
+    procedure DoInform(ACell: TCell);
   public
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
@@ -1598,20 +1645,96 @@ begin
     AddLevelEscape(ACell, FPreviousLevel, LevelValue(FPreviousLevel));
 end;
 
+function TLink.ParseUnitValue(const AValue: string;
+  var ANumber: UInt32; var AType: Int): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  ANumber := 0;
+  AType := 0;
+  I := 0;
+  while (I < Length(AValue)) and (OrdAt(AValue, I) >= Ord('0')) and
+        (OrdAt(AValue, I) <= Ord('9')) do
+  begin
+    ANumber := ANumber * 10 + UInt32(OrdAt(AValue, I) - Ord('0'));
+    Inc(I);
+  end;
+  if (I = 0) or (I <> Length(AValue) - 1) then
+    Exit;
+  case OrdAt(AValue, I) of
+    Ord('c'): AType := 0;
+    Ord('%'): AType := 1;
+    Ord('x'): AType := 2;
+    Ord('p'): AType := 3;
+  else
+    Exit;
+  end;
+  Result := True;
+end;
+
+function TLink.HotspotDefined(AHypergraphic: Boolean): Boolean;
+begin
+  Result := AHypergraphic and ((FHotX <> 0) or (FHotY <> 0) or
+    (FHotCx <> 0) or (FHotCy <> 0));
+end;
+
+function TLink.HotspotSize: Int;
+begin
+  if HotspotDefined(FHypergraphic) then
+    Result := 8
+  else
+    Result := 0;
+end;
+
+procedure TLink.AddHotspot(ACell: TCell);
+begin
+  ACell.AddWord(FHotX);
+  ACell.AddWord(FHotY);
+  ACell.AddWord(FHotCx);
+  ACell.AddWord(FHotCy);
+end;
+
 function TLink.ParseAttributes: TToken;
 var
   Tok: TToken;
   Key: string;
   Value: string;
   Number: UInt32;
+  ValueType: Int;
+  XOrg: Boolean;
+  YOrg: Boolean;
+  DX: Boolean;
+  DY: Boolean;
 begin
+  XOrg := False;
+  YOrg := False;
+  DX := False;
+  DY := False;
   Tok := FContext.NextToken();
   while Tok.Kind <> ttTagEnd do
   begin
     if Tok.Kind = ttAttribute then
     begin
       SplitAttribute(Tok.Text, Key, Value);
-      if Key = 'refid' then
+      if Key = 'reftype' then
+      begin
+        if Value = 'hd' then
+          FType := ltTopic
+        else if Value = 'fn' then
+          FType := ltFootnote
+        else if Value = 'launch' then
+          FType := ltLaunch
+        else if Value = 'inform' then
+        begin
+          FType := ltInform;
+          FNoElink := True;
+        end
+        else
+          FContext.RecordError('Bad reftype value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'refid' then
         FRefId := StrUpper(Value)
       else if Key = 'res' then
       begin
@@ -1627,6 +1750,190 @@ begin
           FContext.RecordError('Too many external files at line ' +
             IntToStr(Tok.Line));
       end
+      else if Key = 'object' then
+        FObject := Value
+      else if Key = 'data' then
+        FData := Value
+      else if Key = 'group' then
+      begin
+        FDoGroup := True;
+        if ParseUInt(Value, Number) then
+          FGroup := UInt16(Number)
+        else
+          FContext.RecordError('Bad group value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpx' then
+      begin
+        FDoOrigin := True;
+        XOrg := True;
+        if Value = 'left' then
+        begin
+          FXPosType := 4;
+          FXPos := 1;
+        end
+        else if Value = 'center' then
+        begin
+          FXPosType := 4;
+          FXPos := 16;
+        end
+        else if Value = 'right' then
+        begin
+          FXPosType := 4;
+          FXPos := 2;
+        end
+        else if (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FXPos := UInt16(Number);
+          FXPosType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line));
+        if DX and (FXPosType = 4) and (FWidthType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpy' then
+      begin
+        FDoOrigin := True;
+        YOrg := True;
+        if Value = 'top' then
+        begin
+          FYPosType := 4;
+          FYPos := 4;
+        end
+        else if Value = 'center' then
+        begin
+          FYPosType := 4;
+          FYPos := 16;
+        end
+        else if Value = 'bottom' then
+        begin
+          FYPosType := 4;
+          FYPos := 8;
+        end
+        else if (Value = 'left') or (Value = 'right') then
+          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FYPos := UInt16(Number);
+          FYPosType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line));
+        if DY and (FYPosType = 4) and (FHeightType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpcx' then
+      begin
+        FDoSize := True;
+        DX := True;
+        if (Value = 'left') or (Value = 'center') or (Value = 'right') or
+           (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FWidth := UInt16(Number);
+          FWidthType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line));
+        if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'vpcy' then
+      begin
+        FDoSize := True;
+        DY := True;
+        if (Value = 'left') or (Value = 'center') or (Value = 'right') or
+           (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FHeight := UInt16(Number);
+          FHeightType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line));
+        if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'x' then
+      begin
+        FHypergraphic := True;
+        if ParseUInt(Value, Number) then
+          FHotX := UInt16(Number)
+        else
+          FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'y' then
+      begin
+        FHypergraphic := True;
+        if ParseUInt(Value, Number) then
+          FHotY := UInt16(Number)
+        else
+          FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'cx' then
+      begin
+        FHypergraphic := True;
+        if ParseUInt(Value, Number) then
+          FHotCx := UInt16(Number)
+        else
+          FContext.RecordError('Bad cx value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'cy' then
+      begin
+        FHypergraphic := True;
+        if ParseUInt(Value, Number) then
+          FHotCy := UInt16(Number)
+        else
+          FContext.RecordError('Bad cy value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'titlebar' then
+      begin
+        FDoStyle := True;
+        if Value = 'yes' then
+          FStyle := FStyle or $0100
+        else if Value = 'sysmenu' then
+          FStyle := FStyle or $0300
+        else if Value = 'minmax' then
+          FStyle := FStyle or $0500
+        else if Value = 'both' then
+          FStyle := FStyle or $0700
+        else if Value <> 'none' then
+          FContext.RecordError('Bad titlebar value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'scroll' then
+      begin
+        FDoStyle := True;
+        if Value = 'horizontal' then
+          FStyle := FStyle or $0010
+        else if Value = 'vertical' then
+          FStyle := FStyle or $0020
+        else if Value = 'both' then
+          FStyle := FStyle or $0030
+        else if Value <> 'none' then
+          FContext.RecordError('Bad scroll value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'rules' then
+      begin
+        FDoStyle := True;
+        if Value = 'border' then
+          FStyle := FStyle or $0004
+        else if Value = 'sizeborder' then
+          FStyle := FStyle or $0008
+        else if Value <> 'none' then
+          FContext.RecordError('Bad rules value at line ' +
+            IntToStr(Tok.Line));
+      end
       else
         FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
           IntToStr(Tok.Line));
@@ -1634,8 +1941,28 @@ begin
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-        IntToStr(Tok.Line));
+      if Tok.Text = 'auto' then
+      begin
+        if FType = ltFootnote then
+          FContext.RecordError('Footnote link cannot be auto at line ' +
+            IntToStr(Tok.Line))
+        else
+        begin
+          FAutomatic := True;
+          FNoElink := True;
+        end;
+      end
+      else if Tok.Text = 'viewport' then
+        FViewport := True
+      else if Tok.Text = 'dependent' then
+        FDependent := True
+      else if Tok.Text = 'split' then
+        FSplit := True
+      else if Tok.Text = 'child' then
+        FChild := True
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -1657,68 +1984,263 @@ begin
   FRefId := '';
   FRes := 0;
   FDatabase := '';
+  FObject := '';
+  FData := '';
+  FType := ltTopic;
+  FXPosType := 0;
+  FXPos := 0;
+  FYPosType := 0;
+  FYPos := 0;
+  FWidthType := 0;
+  FWidth := 0;
+  FHeightType := 0;
+  FHeight := 0;
+  FGroup := 0;
+  FStyle := 0;
+  FHotX := 0;
+  FHotY := 0;
+  FHotCx := 0;
+  FHotCy := 0;
+  FDoGroup := False;
+  FDoOrigin := False;
+  FDoSize := False;
+  FDoStyle := False;
+  FAutomatic := False;
+  FChild := False;
+  FDependent := False;
+  FSplit := False;
+  FViewport := False;
+  FNoElink := False;
+  // FHypergraphic is not reset: :artlink sets it before Parse.
   Result := ParseAttributes();
 end;
 
 procedure TLink.BuildText(ACell: TCell);
+begin
+  case FType of
+    ltFootnote: DoFootnote(ACell);
+    ltLaunch: DoLaunch(ACell);
+    ltInform: DoInform(ACell);
+  else
+    DoTopic(ACell);
+  end;
+end;
+
+procedure TLink.DoTopic(ACell: TCell);
 var
   TocIndex: Int;
   Start: Int;
   RefId: string;
+  Flag1: Byte;
+  Flag2: Byte;
 begin
+  if (FRes = 0) and (FRefId = '') then
+  begin
+    FContext.RecordError('Link without refid or res');
+    Exit;
+  end;
   if FDatabase <> '' then
   begin
     if FRefId = '' then
-      FContext.RecordError('External link without refid')
-    else
     begin
-      // Link::doTopic external branch: ESC, size, type (0x1F text /
-      // 0x0F hypergraphic), database index, refid length, refid.
-      // The refid is truncated so the whole escape stays <= 255 bytes.
-      RefId := FRefId;
-      if Length(RefId) > 250 then
-        RefId := Copy(RefId, 0, 250);
-      Start := ACell.GetPos();
-      ACell.AddByte(CellEscape);
-      ACell.AddByte(0); // patched below
-      if FHypergraphic then
-        ACell.AddByte($0F)
-      else
-        ACell.AddByte($1F);
-      ACell.AddByte(FContext.ExtFileIndex(FDatabase));
-      ACell.AddByte(Byte(Length(RefId)));
-      ACell.AddText(RefId);
-      ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+      FContext.RecordError('External link without refid');
+      Exit;
     end;
-    Exit;
-  end;
-  if (FRes <> 0) or (FRefId <> '') then
-  begin
-    if FRefId <> '' then
-      TocIndex := FContext.TocIndexById(FRefId)
-    else
-      TocIndex := FContext.TocIndexByRes(FRes);
-    if TocIndex < 0 then
-      FContext.RecordError('Link target not found')
-    else if FHypergraphic then
+    // Link::doTopic external branch: ESC, size, type (0x1F text /
+    // 0x0F hypergraphic; hypergraphic adds 0x17 partial / 0x16
+    // full bitmap), database index, refid length, hotspot,
+    // refid. The refid is truncated so the whole escape stays
+    // <= 255 bytes (C++ limit: 251 - hotspot size).
+    RefId := FRefId;
+    if Length(RefId) > 251 - HotspotSize() then
+      RefId := Copy(RefId, 0, 251 - HotspotSize());
+    Start := ACell.GetPos();
+    ACell.AddByte(CellEscape);
+    ACell.AddByte(0); // patched below
+    if FHypergraphic then
     begin
-      // Hypergraphic topic link: ESC, size, 0x04 (full bitmap),
-      // tocIndex.
-      ACell.AddByte(CellEscape);
-      ACell.AddByte(4);
-      ACell.AddByte($04);
-      ACell.AddWord(UInt16(TocIndex));
+      ACell.AddByte($0F);
+      if HotspotDefined(True) then
+        ACell.AddByte($17)
+      else
+        ACell.AddByte($16);
     end
     else
-    begin
-      ACell.AddByte(CellEscape);
-      ACell.AddByte(4);
-      ACell.AddByte(5);
-      ACell.AddWord(UInt16(TocIndex));
-    end;
+      ACell.AddByte($1F);
+    ACell.AddByte(FContext.ExtFileIndex(FDatabase));
+    ACell.AddByte(Byte(Length(RefId)));
+    if HotspotDefined(FHypergraphic) then
+      AddHotspot(ACell);
+    ACell.AddText(RefId);
+    ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+    Exit;
+  end;
+  if FRefId <> '' then
+    TocIndex := FContext.TocIndexById(FRefId)
+  else
+    TocIndex := FContext.TocIndexByRes(FRes);
+  if TocIndex < 0 then
+  begin
+    FContext.RecordError('Link target not found');
+    Exit;
+  end;
+  // Internal topic link: ESC, size, type (0x05 text; hypergraphic
+  // 0x01 partial / 0x04 full bitmap), tocIndex, hotspot, then
+  // flag bytes and origin/size/style/group components when set.
+  Start := ACell.GetPos();
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(0); // patched below
+  if FHypergraphic then
+  begin
+    if HotspotDefined(True) then
+      ACell.AddByte($01)
+    else
+      ACell.AddByte($04);
   end
   else
+    ACell.AddByte(5);
+  ACell.AddWord(UInt16(TocIndex));
+  if HotspotDefined(FHypergraphic) then
+    AddHotspot(ACell);
+  if FViewport or FDoStyle or FAutomatic or FSplit or FDoOrigin or
+     FDoSize or FDependent or FDoGroup then
+  begin
+    Flag1 := 0;
+    Flag2 := 0;
+    if FDoOrigin then
+      Flag1 := Flag1 or $01;
+    if FDoSize then
+      Flag1 := Flag1 or $02;
+    if FViewport then
+      Flag1 := Flag1 or $04;
+    if FDoStyle then
+      Flag1 := Flag1 or $08;
+    if FAutomatic then
+      Flag1 := Flag1 or $40;
+    if FSplit then
+      Flag1 := Flag1 or $80;
+    if FDependent then
+      Flag2 := Flag2 or $02;
+    if FDoGroup then
+      Flag2 := Flag2 or $04;
+    ACell.AddByte(Flag1);
+    ACell.AddByte(Flag2);
+  end;
+  if FDoOrigin then
+  begin
+    ACell.AddByte(Byte(((FXPosType and $0F) shl 4) or (FYPosType and $0F)));
+    ACell.AddWord(FXPos);
+    ACell.AddWord(FYPos);
+  end;
+  if FDoSize then
+  begin
+    ACell.AddByte(Byte(((FHeightType and $0F) shl 4) or (FWidthType and $0F)));
+    ACell.AddWord(FWidth);
+    ACell.AddWord(FHeight);
+  end;
+  if FDoStyle then
+    ACell.AddWord(FStyle);
+  if FDoGroup then
+    ACell.AddWord(FGroup);
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+end;
+
+procedure TLink.DoFootnote(ACell: TCell);
+var
+  TocIndex: Int;
+  Start: Int;
+begin
+  if (FRes = 0) and (FRefId = '') then
+  begin
     FContext.RecordError('Link without refid or res');
+    Exit;
+  end;
+  if FRefId <> '' then
+    TocIndex := FContext.TocIndexById(FRefId)
+  else
+    TocIndex := FContext.TocIndexByRes(FRes);
+  if TocIndex < 0 then
+  begin
+    FContext.RecordError('Link target not found');
+    Exit;
+  end;
+  Start := ACell.GetPos();
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(0); // patched below
+  if FHypergraphic then
+  begin
+    if HotspotDefined(True) then
+      ACell.AddByte($02)
+    else
+      ACell.AddByte($05);
+  end
+  else
+    ACell.AddByte(7);
+  ACell.AddWord(UInt16(TocIndex));
+  if HotspotDefined(FHypergraphic) then
+    AddHotspot(ACell);
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+end;
+
+procedure TLink.DoLaunch(ACell: TCell);
+var
+  Start: Int;
+  Buffer: string;
+begin
+  if (FObject = '') or (FData = '') then
+  begin
+    FContext.RecordError('Launch link requires object and data');
+    Exit;
+  end;
+  Start := ACell.GetPos();
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(0); // patched below
+  if FHypergraphic then
+  begin
+    ACell.AddByte($0F);
+    if HotspotDefined(True) then
+      ACell.AddByte($08)
+    else
+      ACell.AddByte($07);
+  end
+  else
+    ACell.AddByte($10);
+  ACell.AddByte(0); // blank byte
+  if HotspotDefined(FHypergraphic) then
+    AddHotspot(ACell);
+  Buffer := FObject + ' ' + FData;
+  if Length(Buffer) > 252 - HotspotSize() then
+    Buffer := Copy(Buffer, 0, 252 - HotspotSize());
+  ACell.AddText(Buffer);
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
+end;
+
+procedure TLink.DoInform(ACell: TCell);
+var
+  Start: Int;
+begin
+  if FRes = 0 then
+  begin
+    FContext.RecordError('Inform link requires res');
+    Exit;
+  end;
+  Start := ACell.GetPos();
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(0); // patched below
+  if FHypergraphic then
+  begin
+    ACell.AddByte($0F);
+    if HotspotDefined(True) then
+      ACell.AddByte($10)
+    else
+      ACell.AddByte($09);
+  end
+  else
+    ACell.AddByte($16);
+  ACell.AddWord(FRes);
+  if HotspotDefined(FHypergraphic) then
+    AddHotspot(ACell);
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
 end;
 
 function TEndLink.Parse(ATok: TToken): TToken;

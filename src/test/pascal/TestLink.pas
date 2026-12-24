@@ -1,0 +1,276 @@
+unit TestLink;
+
+interface
+
+uses
+  SysUtils, blaise.testing, document, elements, cell;
+
+type
+  TTestLink = class(TTestCase)
+  private
+    function ParseBuilt(const ASource: string): TDocument;
+    // First index of the byte sequence APattern in ACell, or -1.
+    function FindSeq(const ACell: TCell; const APattern: string): Int;
+  published
+    procedure TestViewportLinkEncodesFlagBytes;
+    procedure TestGeometryStyleGroupEncodesComponents;
+    procedure TestHotspotLinkEncodesPartialBitmap;
+    procedure TestExternalHotspotEncodesPartial;
+    procedure TestLaunchEncodesObjectAndData;
+    procedure TestLaunchWithoutDataErrors;
+    procedure TestInformEncodesRes;
+    procedure TestInformWithoutResErrors;
+    procedure TestFootnoteEncodesFootnoteType;
+    procedure TestAutoLinkEncodesAutomaticFlag;
+    procedure TestDependentSplitFlagsEncode;
+    procedure TestBadReftypeErrors;
+    procedure TestBadViewportUnitErrors;
+    procedure TestMixedUnitsErrors;
+    procedure TestWrongAxisViewportErrors;
+  end;
+
+implementation
+
+function TTestLink.ParseBuilt(const ASource: string): TDocument;
+begin
+  Result := TDocument.Create();
+  Result.ParseString(ASource);
+  Result.Build();
+end;
+
+function TTestLink.FindSeq(const ACell: TCell; const APattern: string): Int;
+var
+  I: Int;
+  J: Int;
+  Match: Boolean;
+begin
+  for I := 0 to ACell.TextCount() - Length(APattern) do
+  begin
+    Match := True;
+    for J := 0 to Length(APattern) - 1 do
+      if OrdAt(ACell.EncodedText, I + J) <> OrdAt(APattern, J) then
+        Match := False;
+    if Match then
+      Exit(I);
+  end;
+  Result := -1;
+end;
+
+procedure TTestLink.TestViewportLinkEncodesFlagBytes;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link res=10 viewport. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 6, 0x05 text link, toc word 0, flag1=0x04 (viewport),
+  // flag2=0.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(6) + Chr(5) + Chr(0) + Chr(0) + Chr($04) + Chr(0)) >= 0);
+end;
+
+procedure TTestLink.TestGeometryStyleGroupEncodesComponents;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link res=10 vpx=10c vpy=20% vpcx=80% vpcy=30x ' +
+    'titlebar=both scroll=both group=7. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 20, 0x05, toc 0, flag1 $0B (origin|size|style),
+  // flag2 $04 (group), origin byte $01 (x type 0, y type 1),
+  // x 10, y 20, size byte $21 (height type 2, width type 1),
+  // width 80, height 30, style $0730, group 7.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(20) + Chr(5) + Chr(0) + Chr(0) + Chr($0B) + Chr($04) +
+    Chr($01) + Chr(10) + Chr(0) + Chr(20) + Chr(0) +
+    Chr($21) + Chr(80) + Chr(0) + Chr(30) + Chr(0) +
+    Chr($30) + Chr($07) + Chr(7) + Chr(0)) >= 0);
+end;
+
+procedure TTestLink.TestHotspotLinkEncodesPartialBitmap;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link res=10 x=1 y=2 cx=3 cy=4. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 12, 0x01 partial bitmap, toc 0, hotspot words
+  // x=1 y=2 cx=3 cy=4.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(12) + Chr(1) + Chr(0) + Chr(0) +
+    Chr(1) + Chr(0) + Chr(2) + Chr(0) + Chr(3) + Chr(0) +
+    Chr(4) + Chr(0)) >= 0);
+end;
+
+procedure TTestLink.TestExternalHotspotEncodesPartial;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. See :link database="other.hlp" refid=FOO x=1 y=2 cx=3 cy=4. ' +
+    'here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 16, 0x0F hypergraphic, 0x17 partial bitmap,
+  // db index 0, refid len 3, hotspot words, 'FOO'.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(16) + Chr($0F) + Chr($17) + Chr(0) + Chr(3) +
+    Chr(1) + Chr(0) + Chr(2) + Chr(0) + Chr(3) + Chr(0) +
+    Chr(4) + Chr(0) + 'FOO') >= 0);
+end;
+
+procedure TTestLink.TestLaunchEncodesObjectAndData;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link reftype=launch object=APP data=arg. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 10, 0x10, blank byte, 'APP arg'.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(10) + Chr($10) + Chr(0) + 'APP arg') >= 0);
+end;
+
+procedure TTestLink.TestLaunchWithoutDataErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link reftype=launch object=APP. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestInformEncodesRes;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link reftype=inform res=16. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 4, 0x16, res word 16.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(4) + Chr($16) + Chr(16) + Chr(0)) >= 0);
+end;
+
+procedure TTestLink.TestInformWithoutResErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link reftype=inform. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestFootnoteEncodesFootnoteType;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link reftype=fn res=10. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // ESC, size 4, 0x07 footnote text link, toc word 0.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(4) + Chr(7) + Chr(0) + Chr(0)) >= 0);
+end;
+
+procedure TTestLink.TestAutoLinkEncodesAutomaticFlag;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link res=10 auto. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // flag1 = 0x40 (automatic), flag2 = 0.
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(6) + Chr(5) + Chr(0) + Chr(0) + Chr($40) + Chr(0)) >= 0);
+end;
+
+procedure TTestLink.TestDependentSplitFlagsEncode;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. See :link res=10 dependent split child. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // flag1 = 0x80 (split), flag2 = 0x02 (dependent).
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(6) + Chr(5) + Chr(0) + Chr(0) + Chr($80) + Chr($02)) >= 0);
+end;
+
+procedure TTestLink.TestBadReftypeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link reftype=weird. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestBadViewportUnitErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link res=10 vpx=10z. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestMixedUnitsErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link res=10 vpx=center vpcx=40x. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link res=10 vpcx=40x vpx=center. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestWrongAxisViewportErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link res=10 vpx=top. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link res=10 vpcx=center. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+end.
