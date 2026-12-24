@@ -1345,6 +1345,9 @@ begin
     CellOffsets.Add(FCells.Items[I].Write(AOut));
   FHeader.CellCount := UInt16(FCells.Count);
   FHeader.CellOffsetOffset := WriteCellOffsets(AOut, CellOffsets);
+  // Document::write order: child-pages table before the FTS table.
+  FExtHeader.ChildPagesOffset := WriteChildWindows(AOut);
+  FExtHeader.ChildPagesSize := FChildPagesSize;
   if FSearchable then
   begin
     FHeader.SearchOffset := FDict.WriteFts(AOut, FBigFts);
@@ -1352,8 +1355,6 @@ begin
       FHeader.SearchOffset := FHeader.SearchOffset or $80000000;
     FHeader.SearchSize := FDict.FtsLength();
   end;
-  FExtHeader.ChildPagesOffset := WriteChildWindows(AOut);
-  FExtHeader.ChildPagesSize := FChildPagesSize;
   ExtStart := AOut.Position();
   FExtHeader.WriteTo(AOut);
   FHeader.ExtOffset := UInt32(ExtStart);

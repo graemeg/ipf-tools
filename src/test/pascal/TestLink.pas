@@ -30,6 +30,7 @@ type
     procedure TestSplitLinkMarksParentExtended;
     procedure TestSplitWritesChildPagesTable;
     procedure TestNoSplitWritesNoChildPages;
+    procedure TestChildPagesWrittenBeforeFts;
   end;
 
 implementation
@@ -321,6 +322,28 @@ begin
   D.Write(Buf);
   AssertEquals(0, Int(D.ExtHeader().ChildPagesOffset));
   AssertEquals(0, Int(D.ExtHeader().ChildPagesSize));
+end;
+
+procedure TTestLink.TestChildPagesWrittenBeforeFts;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+begin
+  // Document::write writes the child-pages table before the FTS
+  // table; pin the on-disk order.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Root' + #10 +
+    ':p. Go :link res=10 split. child :elink.' + #10 +
+    ':h1 res=10. Child' + #10 +
+    ':p. Child body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  D.Write(Buf);
+  AssertTrue(D.ExtHeader().ChildPagesOffset <> 0);
+  AssertTrue((D.Header().SearchOffset and $7FFFFFFF) > 0);
+  AssertTrue(Int(D.ExtHeader().ChildPagesOffset) <
+    Int(D.Header().SearchOffset and $7FFFFFFF));
 end;
 
 procedure TTestLink.TestWrongAxisViewportErrors;
