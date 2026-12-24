@@ -3525,6 +3525,18 @@ begin
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
+    begin
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
+    begin
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else
       Break;
   end;

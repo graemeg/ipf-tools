@@ -15,6 +15,7 @@ type
     procedure TestUnknownFlagErrors;
     procedure TestAttributeErrors;
     procedure TestNestedUlParses;
+    procedure TestNestedSlParmlInUlLiParse;
   end;
 
 implementation
@@ -78,6 +79,26 @@ begin
     ':ul.' + #10 +
     ':li. inner' + #10 +
     ':eul.' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestUl.TestNestedSlParmlInUlLiParse;
+var
+  D: TDocument;
+begin
+  // UlLi::parse uses parseBlock, so :sl and :parml nest in :li.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. outer' + #10 +
+    ':sl.' + #10 +
+    ':li. step' + #10 +
+    ':esl.' + #10 +
+    ':parml.' + #10 +
+    ':pt. item' + #10 +
+    ':eparml.' + #10 +
     ':eul.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
