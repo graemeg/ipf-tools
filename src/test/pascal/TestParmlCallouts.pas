@@ -17,6 +17,7 @@ type
     procedure TestNoteTextAttributeOverridesLabel;
     procedure TestWarningEncodesLabelAndEnd;
     procedure TestLinesEncodesAlignment;
+    procedure TestTopLevelParmlEndsWithLineBreak;
   end;
 
 implementation
@@ -72,8 +73,9 @@ begin
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
   // Pt: ESC 03 02 01, END_PARAGRAPH, word. Pd: ESC 03 02 11,
-  // LINE_BREAK (break=all default), word. :eparml restores margin.
-  AssertEquals(18, C.TextCount());
+  // LINE_BREAK (break=all default), word. :eparml restores margin,
+  // then a trailing BrCmd (top level).
+  AssertEquals(19, C.TextCount());
   AssertEquals($FF, CellByte(C, 0));
   AssertEquals(3, CellByte(C, 1));
   AssertEquals(2, CellByte(C, 2));
@@ -173,6 +175,22 @@ begin
   AssertEquals($FF, CellByte(C, 8));
   AssertEquals(2, CellByte(C, 9));
   AssertEquals($1B, CellByte(C, 10));
+end;
+
+procedure TTestParmlCallouts.TestTopLevelParmlEndsWithLineBreak;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml break=none.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellLineBreak, CellByte(C, C.TextCount() - 1));
 end;
 
 end.

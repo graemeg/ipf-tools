@@ -198,11 +198,13 @@ begin
   AssertEquals(3, CellByte(C, 1));
   AssertEquals(2, CellByte(C, 2));
   AssertEquals(1, CellByte(C, 3));
-  // :eul emits the same margin escape again at the end.
-  AssertEquals($FF, CellByte(C, C.TextCount() - 4));
-  AssertEquals(3, CellByte(C, C.TextCount() - 3));
-  AssertEquals(2, CellByte(C, C.TextCount() - 2));
-  AssertEquals(1, CellByte(C, C.TextCount() - 1));
+  // :eul emits the same margin escape again at the end, followed
+  // by the trailing BrCmd (top level).
+  AssertEquals($FF, CellByte(C, C.TextCount() - 5));
+  AssertEquals(3, CellByte(C, C.TextCount() - 4));
+  AssertEquals(2, CellByte(C, C.TextCount() - 3));
+  AssertEquals(1, CellByte(C, C.TextCount() - 2));
+  AssertEquals(CellLineBreak, CellByte(C, C.TextCount() - 1));
 end;
 
 procedure TTestBuildWrite.TestWriteHeaderAndToc;

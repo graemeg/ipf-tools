@@ -18,6 +18,7 @@ type
     procedure TestParmlInOlLiParses;
     procedure TestNestedOrderedListUsesLetters;
     procedure TestOrderedListUnknownTagInListErrors;
+    procedure TestTopLevelOlEndsWithLineBreak;
   end;
 
 implementation
@@ -75,7 +76,8 @@ begin
   // '2' LD2, 'one' LD3, 'two' LD4. Item 1: ESC 03 02 01,
   // END_PARAGRAPH, '1', '.', ESC 03 02 04, 'one'. Item 2 likewise.
   // :eol restores the margin.
-  AssertEquals(34, C.TextCount());
+  // Trailing BrCmd after :eol (top level).
+  AssertEquals(35, C.TextCount());
   AssertEquals($FF, CellByte(C, 0));
   AssertEquals(3, CellByte(C, 1));
   AssertEquals(2, CellByte(C, 2));
@@ -187,6 +189,22 @@ begin
     ':eol.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestOl.TestTopLevelOlEndsWithLineBreak;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ol.' + #10 +
+    ':li. one' + #10 +
+    ':eol.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellLineBreak, CellByte(C, C.TextCount() - 1));
 end;
 
 end.

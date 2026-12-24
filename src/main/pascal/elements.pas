@@ -473,6 +473,7 @@ type
     FItemNumber: Int;
     FNumberText: string;
     FCloserText: string;
+    FLevel: Int;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int);
@@ -495,8 +496,11 @@ type
     FCompact: Boolean;
     FVeryCompact: Boolean;
     FEndSlSeen: Boolean;
+    FNestLevel: Int;
     function ParseAttributes: TToken; override;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; ANestLevel: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -504,9 +508,10 @@ type
   TSlLi = class(TTag)
   private
     FCompact: Boolean;
+    FLevel: Int;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ACompact: Boolean);
+      ALine: Int; ACol: Int; ACompact: Boolean; ANestLevel: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
   end;
@@ -550,8 +555,11 @@ type
     FBreakage: Int; // 0 none, 1 fit, 2 all
     FCompact: Boolean;
     FEndDlSeen: Boolean;
+    FNestLevel: Int;
     function ParseAttributes: TToken; override;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; ANestLevel: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -632,8 +640,11 @@ type
     FBreakage: Int; // 0 none, 1 fit, 2 all (default, unlike :dl)
     FCompact: Boolean;
     FEndParmlSeen: Boolean;
+    FNestLevel: Int;
     function ParseAttributes: TToken; override;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; ANestLevel: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -2972,13 +2983,13 @@ begin
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -2996,7 +3007,7 @@ begin
         end;
       utParml:
         begin
-          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3271,13 +3282,13 @@ begin
           end;
         utDL:
           begin
-            Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+            Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
         utSL:
           begin
-            Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+            Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3295,7 +3306,7 @@ begin
           end;
         utParml:
           begin
-            Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+            Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3410,7 +3421,12 @@ begin
   for I := 0 to FChildren.Count - 1 do
     FChildren.Items[I].Linearize(APage, False);
   if FEndUlSeen then
+  begin
     APage.AddElement(TEndUl.Create(FContext, Self, FLine, FCol));
+    // C++ appends a BrCmd after :eul, but only at the top level.
+    if FNestLevel = 0 then
+      APage.AddElement(TBrCmd.Create(FContext, Self, FLine, FCol));
+  end;
 end;
 
 function TUl.ParseAttributes: TToken;
@@ -3487,13 +3503,13 @@ begin
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3538,7 +3554,7 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -3551,19 +3567,19 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
-      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
     begin
-      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -3690,7 +3706,11 @@ begin
   for I := 0 to FChildren.Count - 1 do
     FChildren.Items[I].Linearize(APage, False);
   if FEndOlSeen then
+  begin
     APage.AddElement(TEndOl.Create(FContext, Self, FLine, FCol));
+    if FNestLevel = 0 then
+      APage.AddElement(TBrCmd.Create(FContext, Self, FLine, FCol));
+  end;
 end;
 
 function TOl.Parse(ATok: TToken): TToken;
@@ -3743,6 +3763,7 @@ var
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FItemNumber := AItemNumber;
+  FLevel := ANestLevel;
   if ANestLevel mod 2 = 1 then
   begin
     Chars := AContext.OLChars();
@@ -3794,31 +3815,31 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
-      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
     begin
-      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -3908,7 +3929,11 @@ begin
   for I := 0 to FChildren.Count - 1 do
     FChildren.Items[I].Linearize(APage, False);
   if FEndSlSeen then
+  begin
     APage.AddElement(TEndSl.Create(FContext, Self, FLine, FCol));
+    if FNestLevel = 0 then
+      APage.AddElement(TBrCmd.Create(FContext, Self, FLine, FCol));
+  end;
 end;
 
 function TSl.Parse(ATok: TToken): TToken;
@@ -3931,31 +3956,31 @@ begin
       utLI:
         begin
           Child := TSlLi.Create(FContext, Self, Tok.Line, Tok.Col,
-            FVeryCompact or FCompact);
+            FVeryCompact or FCompact, FNestLevel);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3975,10 +4000,32 @@ begin
 end;
 
 constructor TSlLi.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ACompact: Boolean);
+  ALine: Int; ACol: Int; ACompact: Boolean; ANestLevel: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FCompact := ACompact;
+  FLevel := ANestLevel;
+end;
+
+constructor TSl.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; ANestLevel: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FNestLevel := ANestLevel;
+end;
+
+constructor TDl.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; ANestLevel: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FNestLevel := ANestLevel;
+end;
+
+constructor TParml.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; ANestLevel: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FNestLevel := ANestLevel;
 end;
 
 function TSlLi.Parse(ATok: TToken): TToken;
@@ -4005,31 +4052,31 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
-      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
     begin
-      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -4287,7 +4334,11 @@ begin
   for I := 0 to FChildren.Count - 1 do
     FChildren.Items[I].Linearize(APage, False);
   if FEndDlSeen then
+  begin
     APage.AddElement(TEndDl.Create(FContext, Self, FLine, FCol));
+    if FNestLevel = 0 then
+      APage.AddElement(TBrCmd.Create(FContext, Self, FLine, FCol));
+  end;
 end;
 
 function TDl.Parse(ATok: TToken): TToken;
@@ -4352,15 +4403,21 @@ begin
         begin
           if NeedDdHd then
           begin
+            // :dthd without :ddhd: C++ records DLHEADMATCH and
+            // drops the :dt entirely (skipping to after TAGEND).
             FContext.RecordError(':dt without preceding :ddhd at line ' +
               IntToStr(Tok.Line));
             NeedDdHd := False;
+            Tok := SkipAttributes();
+          end
+          else
+          begin
+            Child := TDt.Create(FContext, Self, Tok.Line, Tok.Col, 1,
+              FTabSize, FBreakage, FCompact and not First);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+            First := False;
           end;
-          Child := TDt.Create(FContext, Self, Tok.Line, Tok.Col, 1,
-            FTabSize, FBreakage, FCompact and not First);
-          AppendChild(Child);
-          Tok := Child.Parse(Tok);
-          First := False;
         end;
       utDD:
         begin
@@ -4377,31 +4434,31 @@ begin
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utParml:
         begin
-          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -4747,7 +4804,11 @@ begin
   for I := 0 to FChildren.Count - 1 do
     FChildren.Items[I].Linearize(APage, False);
   if FEndParmlSeen then
+  begin
     APage.AddElement(TEndParml.Create(FContext, Self, FLine, FCol));
+    if FNestLevel = 0 then
+      APage.AddElement(TBrCmd.Create(FContext, Self, FLine, FCol));
+  end;
 end;
 
 function TParml.Parse(ATok: TToken): TToken;
@@ -4789,25 +4850,25 @@ begin
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -5208,13 +5269,13 @@ begin
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -5232,7 +5293,7 @@ begin
         end;
       utParml:
         begin
-          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col);
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;

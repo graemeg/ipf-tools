@@ -18,6 +18,8 @@ type
     procedure TestDlCompactUsesLineBreakForTerm;
     procedure TestDlDdWithoutDtErrors;
     procedure TestParmlInDlParses;
+    procedure TestTopLevelDlEndsWithLineBreak;
+    procedure TestDtDroppedWhenDdhdMissing;
   end;
 
 implementation
@@ -77,7 +79,8 @@ begin
   C := D.CellAt(0);
   // Dt: ESC 03 02 01, END_PARAGRAPH, word. Dd: ESC 03 02 11,
   // word. :edl restores margin 1.
-  AssertEquals(17, C.TextCount());
+  // :edl restores margin 1, then a trailing BrCmd (top level).
+  AssertEquals(18, C.TextCount());
   AssertEquals($FF, CellByte(C, 0));
   AssertEquals(3, CellByte(C, 1));
   AssertEquals(2, CellByte(C, 2));
@@ -91,6 +94,7 @@ begin
   AssertEquals(3, CellByte(C, 14));
   AssertEquals(2, CellByte(C, 15));
   AssertEquals(1, CellByte(C, 16));
+  AssertEquals(CellLineBreak, CellByte(C, 17));
 end;
 
 procedure TTestDl.TestDlBreakAllUsesLineBreak;
@@ -106,7 +110,8 @@ begin
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
-  AssertEquals(18, C.TextCount());
+  // Trailing BrCmd after :edl (top level).
+  AssertEquals(19, C.TextCount());
   AssertEquals($FD, CellByte(C, 11));
 end;
 
@@ -173,6 +178,49 @@ begin
     ':edl.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestDl.TestTopLevelDlEndsWithLineBreak;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // A nested :dl does not get the trailing break; only the
+  // top-level one does, so the cell ends with exactly one.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':dl.' + #10 +
+    ':dt. term :dd. description' + #10 +
+    ':edl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellLineBreak, CellByte(C, C.TextCount() - 1));
+end;
+
+procedure TTestDl.TestDtDroppedWhenDdhdMissing;
+var
+  D: TDocument;
+  Dl: TElement;
+begin
+  // :dthd without :ddhd: C++ records DLHEADMATCH and drops the
+  // :dt (and the following :dd), keeping only the header.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':dl.' + #10 +
+    ':dthd. Header' + #10 +
+    ':dt. term :dd. description' + #10 +
+    ':edl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  Dl := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Dl is TDl);
+  // Only the header survives as a structured child; the dropped
+  // :dt's bare word and the stray :dd's word land as inline
+  // children of the :dl, as in the C++.
+  AssertEquals(3, Dl.ChildCount());
+  AssertTrue(Dl.ChildAt(0) is TDtHd);
+  AssertTrue(not (Dl.ChildAt(1) is TDt));
 end;
 
 end.

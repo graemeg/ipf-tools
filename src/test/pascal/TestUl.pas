@@ -20,6 +20,7 @@ type
     procedure TestNestedLiEmitsLevelOneBullet;
     procedure TestCompactLiEmitsLineBreak;
     procedure TestPlainLiEmitsEndParagraph;
+    procedure TestNestedUlEndsWithoutLineBreak;
   end;
 
 implementation
@@ -121,6 +122,16 @@ begin
   AssertTrue(D.ErrorCount() >= 1);
 end;
 
+function CountByte(const Data: string; AByte: Byte): Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to Length(Data) - 1 do
+    if OrdAt(Data, I) = AByte then
+      Inc(Result);
+end;
+
 function FindByte(const Data: string; AByte: Byte): Int;
 var
   I: Int;
@@ -212,8 +223,28 @@ begin
     ':eul.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
-  AssertTrue('plain list emits no line break',
-    FindByte(D.CellAt(0).EncodedText, CellLineBreak) < 0);
+  // Plain items use END_PARAGRAPH; the only line break is the
+  // trailing BrCmd after the top-level :eul.
+  AssertEquals(1, CountByte(D.CellAt(0).EncodedText, CellLineBreak));
+end;
+
+procedure TTestUl.TestNestedUlEndsWithoutLineBreak;
+var
+  D: TDocument;
+begin
+  // The nested :ul's :eul is not top level, so no trailing break
+  // for it; the outer :eul contributes the single line break.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. outer' + #10 +
+    ':ul.' + #10 +
+    ':li. inner' + #10 +
+    ':eul.' + #10 +
+    ':eul.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertEquals(1, CountByte(D.CellAt(0).EncodedText, CellLineBreak));
 end;
 
 end.

@@ -18,6 +18,7 @@ type
     procedure TestXmpEncodesMonospaced;
     procedure TestHideEncodesKeyPhrase;
     procedure TestHideKeyPhraseConvertedToCodePage;
+    procedure TestTopLevelSlEndsWithLineBreak;
   end;
 
 implementation
@@ -69,8 +70,9 @@ begin
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
-  // Item: ESC 03 02 01, END_PARAGRAPH, word. :esl restores margin 1.
-  AssertEquals(18, C.TextCount());
+  // Item: ESC 03 02 01, END_PARAGRAPH, word. :esl restores margin 1,
+  // then a trailing BrCmd (top level).
+  AssertEquals(19, C.TextCount());
   AssertEquals($FF, CellByte(C, 0));
   AssertEquals(3, CellByte(C, 1));
   AssertEquals(2, CellByte(C, 2));
@@ -182,6 +184,22 @@ begin
   AssertEquals(Ord('a'), CellByte(C, 4));
   AssertEquals(Ord('f'), CellByte(C, 5));
   AssertEquals($82, CellByte(C, 6));
+end;
+
+procedure TTestSlXmpHide.TestTopLevelSlEndsWithLineBreak;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellLineBreak, CellByte(C, C.TextCount() - 1));
 end;
 
 end.
