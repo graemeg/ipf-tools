@@ -44,6 +44,9 @@ type
     function EntityChar(const AKey: string; var AChar: string): Boolean;
     // Deepest heading level that starts a new page (default 3).
     function HeaderCutOff: Int;
+    // Sets the heading cut-off (Hn toc= attribute, Document::
+    // setHeaderCutOff in the C++).
+    procedure SetHeaderCutOff(AValue: Int);
     // Register a .nameit command (lexer text after the '.nameit'
     // prefix, trailing '.' already stripped by the lexer).
     procedure DefineNameit(const ACommandText: string);
@@ -281,7 +284,42 @@ type
     FName: string;
     FGlobal: Boolean;
     FTitle: string;
+    // Window geometry (Hn::_origin/_size in the C++). Position
+    // types: 0 = absolute char, 1 = relative percent, 2 = absolute
+    // pixel, 3 = absolute points, 4 = dynamic; dynamic values:
+    // left 1, right 2, top 4, bottom 8, center 16. Parsed and
+    // validated, but the C++ never sets the etoc setPos/setSize
+    // flags, so these are not serialized.
+    FXPosType: Int;
+    FXPos: UInt16;
+    FYPosType: Int;
+    FYPos: UInt16;
+    FWidthType: Int;
+    FWidth: UInt16;
+    FHeightType: Int;
+    FHeight: UInt16;
+    // Panel group id (Hn::_group).
+    FGroup: UInt16;
+    // Style bits (Hn::_style.attrs): BORDER $0004, SIZEBORDER
+    // $0008, HSCROLL $0010, VSCROLL $0020, TITLEBAR $0100,
+    // SYSMENU $0200, MINMAX $0400.
+    FStyle: UInt16;
+    FTutorial: string;
+    FExtended: Boolean;
+    // Extended TOC flags word (Hn::_etoc.flags): setPos 1<<0,
+    // setSize 1<<1, setView 1<<2, setStyle 1<<3, noSearch 1<<4,
+    // noPrint 1<<5, setCtrl 1<<6, setTutor 1<<7, clear 1<<8,
+    // setGroup 1<<10, isParent 1<<11.
+    FEtcFlags: UInt16;
+    FHidden: Boolean;
+    // Upper-cased ctrlrefid value; resolved to a control group
+    // index in BuildPageTOC (controls are built after parsing).
+    FCtrlRefId: string;
     function ParseAttributes: TToken; override;
+    // Parses a numeric value with a c/%/x/p suffix (same layout
+    // as TAcViewport.ParseUnitValue).
+    function ParseUnitValue(const AValue: string; var ANumber: UInt32;
+      var AType: Int): Boolean;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; ALevel: Int);
@@ -294,8 +332,24 @@ type
     // id, falling back to name: the key index tags use when the
     // heading has no res.
     function ParentKey: string;
+    function XPosType: Int;
+    function XPos: UInt16;
+    function YPosType: Int;
+    function YPos: UInt16;
+    function WidthType: Int;
+    function Width: UInt16;
+    function HeightType: Int;
+    function Height: UInt16;
+    function Group: UInt16;
+    function Style: UInt16;
+    function Extended: Boolean;
+    function EtcFlags: UInt16;
+    function Hidden: Boolean;
+    function Tutorial: string;
+    function CtrlRefId: string;
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
+    procedure BuildText(ACell: TCell); override;
   end;
 
   TFn = class(TTag)
@@ -956,6 +1010,12 @@ type
     FIndex: Int;
     FTitle: string;
     FTocFlags: Byte;
+    // Extended TOC data (from the page's :hN heading): flags word
+    // as in THn.EtcFlags, and the resolved control group index
+    // (0-based group index + 1) written when the setCtrl flag is set.
+    FExtended: Boolean;
+    FEtcFlags: UInt16;
+    FCtrlRefId: UInt16;
     FElements: TList<TElement>;
     FCells: TList<UInt16>;
     FCurrentCell: TCell;
@@ -968,6 +1028,12 @@ type
     procedure SetTitle(const ATitle: string);
     function TocFlags: Byte;
     procedure SetTocFlags(AFlags: Byte);
+    function Extended: Boolean;
+    procedure SetExtended(AExtended: Boolean);
+    function EtcFlags: UInt16;
+    procedure SetEtcFlags(AFlags: UInt16);
+    function CtrlRefId: UInt16;
+    procedure SetCtrlRefId(ARefId: UInt16);
     function CellCount: Int;
     function CellIndexAt(AIndex: Int): UInt16;
     function TocSize: Int;
@@ -1823,6 +1889,21 @@ begin
   FName := '';
   FGlobal := False;
   FTitle := '';
+  FXPosType := 0;
+  FXPos := 0;
+  FYPosType := 0;
+  FYPos := 0;
+  FWidthType := 0;
+  FWidth := 0;
+  FHeightType := 0;
+  FHeight := 0;
+  FGroup := 0;
+  FStyle := 0;
+  FTutorial := '';
+  FExtended := False;
+  FEtcFlags := 0;
+  FHidden := False;
+  FCtrlRefId := '';
 end;
 
 function THn.Level: Int;
@@ -1863,13 +1944,125 @@ begin
     Result := FName;
 end;
 
+function THn.XPosType: Int;
+begin
+  Result := FXPosType;
+end;
+
+function THn.XPos: UInt16;
+begin
+  Result := FXPos;
+end;
+
+function THn.YPosType: Int;
+begin
+  Result := FYPosType;
+end;
+
+function THn.YPos: UInt16;
+begin
+  Result := FYPos;
+end;
+
+function THn.WidthType: Int;
+begin
+  Result := FWidthType;
+end;
+
+function THn.Width: UInt16;
+begin
+  Result := FWidth;
+end;
+
+function THn.HeightType: Int;
+begin
+  Result := FHeightType;
+end;
+
+function THn.Height: UInt16;
+begin
+  Result := FHeight;
+end;
+
+function THn.Group: UInt16;
+begin
+  Result := FGroup;
+end;
+
+function THn.Style: UInt16;
+begin
+  Result := FStyle;
+end;
+
+function THn.Extended: Boolean;
+begin
+  Result := FExtended;
+end;
+
+function THn.EtcFlags: UInt16;
+begin
+  Result := FEtcFlags;
+end;
+
+function THn.Hidden: Boolean;
+begin
+  Result := FHidden;
+end;
+
+function THn.Tutorial: string;
+begin
+  Result := FTutorial;
+end;
+
+function THn.CtrlRefId: string;
+begin
+  Result := FCtrlRefId;
+end;
+
+function THn.ParseUnitValue(const AValue: string;
+  var ANumber: UInt32; var AType: Int): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  ANumber := 0;
+  AType := 0;
+  I := 0;
+  while (I < Length(AValue)) and (OrdAt(AValue, I) >= Ord('0')) and
+        (OrdAt(AValue, I) <= Ord('9')) do
+  begin
+    ANumber := ANumber * 10 + UInt32(OrdAt(AValue, I) - Ord('0'));
+    Inc(I);
+  end;
+  if (I = 0) or (I <> Length(AValue) - 1) then
+    Exit;
+  case OrdAt(AValue, I) of
+    Ord('c'): AType := 0;
+    Ord('%'): AType := 1;
+    Ord('x'): AType := 2;
+    Ord('p'): AType := 3;
+  else
+    Exit;
+  end;
+  Result := True;
+end;
+
 function THn.ParseAttributes: TToken;
 var
   Tok: TToken;
   Key: string;
   Value: string;
   Number: UInt32;
+  ValueType: Int;
+  XOrg: Boolean;
+  YOrg: Boolean;
+  DX: Boolean;
+  DY: Boolean;
 begin
+  XOrg := False;
+  YOrg := False;
+  DX := False;
+  DY := False;
   Tok := FContext.NextToken();
   while Tok.Kind <> ttTagEnd do
   begin
@@ -1893,10 +2086,186 @@ begin
         FName := StrUpper(Value);
         FContext.AddToDict(FName);
       end
+      else if Key = 'tutorial' then
+      begin
+        FExtended := True;
+        FEtcFlags := FEtcFlags or $0080;
+        FTutorial := Value;
+      end
+      else if Key = 'x' then
+      begin
+        XOrg := True;
+        FExtended := True;
+        if Value = 'left' then
+        begin
+          FXPosType := 4;
+          FXPos := 1;
+        end
+        else if Value = 'center' then
+        begin
+          FXPosType := 4;
+          FXPos := 16;
+        end
+        else if Value = 'right' then
+        begin
+          FXPosType := 4;
+          FXPos := 2;
+        end
+        else if (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FXPos := UInt16(Number);
+          FXPosType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line));
+        if DX and (FXPosType = 4) and (FWidthType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'y' then
+      begin
+        YOrg := True;
+        FExtended := True;
+        if Value = 'top' then
+        begin
+          FYPosType := 4;
+          FYPos := 4;
+        end
+        else if Value = 'center' then
+        begin
+          FYPosType := 4;
+          FYPos := 16;
+        end
+        else if Value = 'bottom' then
+        begin
+          FYPosType := 4;
+          FYPos := 8;
+        end
+        else if (Value = 'left') or (Value = 'right') then
+          FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FYPos := UInt16(Number);
+          FYPosType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line));
+        if DY and (FYPosType = 4) and (FHeightType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'width' then
+      begin
+        DX := True;
+        FExtended := True;
+        if (Value = 'left') or (Value = 'center') or (Value = 'right') or
+           (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad width value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FWidth := UInt16(Number);
+          FWidthType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad width value at line ' + IntToStr(Tok.Line));
+        if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'height' then
+      begin
+        DY := True;
+        FExtended := True;
+        if (Value = 'left') or (Value = 'center') or (Value = 'right') or
+           (Value = 'top') or (Value = 'bottom') then
+          FContext.RecordError('Bad height value at line ' + IntToStr(Tok.Line))
+        else if ParseUnitValue(Value, Number, ValueType) then
+        begin
+          FHeight := UInt16(Number);
+          FHeightType := ValueType;
+        end
+        else
+          FContext.RecordError('Bad height value at line ' + IntToStr(Tok.Line));
+        if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
+          FContext.RecordError('Mixed position units at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'group' then
+      begin
+        FExtended := True;
+        if ParseUInt(Value, Number) then
+          FGroup := UInt16(Number)
+        else
+          FContext.RecordError('Bad group value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'titlebar' then
+      begin
+        FExtended := True;
+        if Value = 'yes' then
+          FStyle := FStyle or $0100
+        else if Value = 'sysmenu' then
+          FStyle := FStyle or $0300
+        else if Value = 'minmax' then
+          FStyle := FStyle or $0500
+        else if Value = 'both' then
+          FStyle := FStyle or $0700
+        else if Value <> 'none' then
+          FContext.RecordError('Bad titlebar value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'scroll' then
+      begin
+        FExtended := True;
+        if Value = 'horizontal' then
+          FStyle := FStyle or $0010
+        else if Value = 'vertical' then
+          FStyle := FStyle or $0020
+        else if Value = 'both' then
+          FStyle := FStyle or $0030
+        else if Value <> 'none' then
+          FContext.RecordError('Bad scroll value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'rules' then
+      begin
+        FExtended := True;
+        if Value = 'border' then
+          FStyle := FStyle or $0004
+        else if Value = 'sizeborder' then
+          FStyle := FStyle or $0008
+        else if Value <> 'none' then
+          FContext.RecordError('Bad rules value at line ' +
+            IntToStr(Tok.Line));
+      end
+      else if Key = 'toc' then
+      begin
+        // The last digit is the critical value (as in :docprof).
+        if (Length(Value) > 0) and
+           ParseUInt(Copy(Value, Length(Value) - 1, 1), Number) and
+           (Number >= 1) and (Number <= 6) then
+          FContext.SetHeaderCutOff(Int(Number))
+        else
+          FContext.RecordError('Bad toc value at line ' + IntToStr(Tok.Line));
+      end
+      else if Key = 'ctrlarea' then
+      begin
+        if Value = 'page' then
+        begin
+          FExtended := True;
+          FEtcFlags := FEtcFlags or $0040;
+        end
+        else
+          FEtcFlags := FEtcFlags and not $0040;
+      end
+      else if Key = 'ctrlrefid' then
+      begin
+        FExtended := True;
+        FCtrlRefId := StrUpper(Value);
+      end
       else
-        // x/y/width/height/group/titlebar/scroll/rules/toc/...
-        // are window geometry, deferred to milestone 4b.
-        FContext.RecordError('Attribute ' + Key + ' not yet supported at line ' +
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
           IntToStr(Tok.Line));
       Tok := FContext.NextToken();
     end
@@ -1904,9 +2273,30 @@ begin
     begin
       if Tok.Text = 'global' then
         FGlobal := True
+      else if Tok.Text = 'viewport' then
+      begin
+        FExtended := True;
+        FEtcFlags := FEtcFlags or $0004;
+      end
+      else if Tok.Text = 'clear' then
+      begin
+        FExtended := True;
+        FEtcFlags := FEtcFlags or $0100;
+      end
+      else if Tok.Text = 'nosearch' then
+      begin
+        FExtended := True;
+        FEtcFlags := FEtcFlags or $0010;
+      end
+      else if Tok.Text = 'noprint' then
+      begin
+        FExtended := True;
+        FEtcFlags := FEtcFlags or $0020;
+      end
+      else if Tok.Text = 'hide' then
+        FHidden := True
       else
-        // viewport/clear/nosearch/noprint/hide: deferred to 4b.
-        FContext.RecordError('Flag ' + Tok.Text + ' not yet supported at line ' +
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
           IntToStr(Tok.Line));
       Tok := FContext.NextToken();
     end
@@ -2171,11 +2561,34 @@ var
   I: Int;
 begin
   // A heading deeper than the cut-off is linearized into its
-  // parent page's cell instead of starting a new page.
-  if FContext.HeaderCutOff() < FLevel then
+  // parent page's cell instead of starting a new page. A heading
+  // with a tutorial is added too, so its begin-hide sequence is
+  // encoded (Hn::buildText in the C++).
+  if (FContext.HeaderCutOff() < FLevel) or
+     ((FEtcFlags and $0080) <> 0) then
     APage.AddElement(Self);
   for I := 0 to FChildren.Count - 1 do
     FChildren.Items[I].Linearize(APage, False);
+end;
+
+procedure THn.BuildText(ACell: TCell);
+var
+  Start: Int;
+  Text: string;
+begin
+  if (FEtcFlags and $0080) = 0 then
+    Exit;
+  Text := FTutorial;
+  if Length(Text) > 253 then
+    Text := Copy(Text, 0, 253);
+  // ESC, patched size, 0x15 (begin hide), tutorial text.
+  Start := Length(ACell.EncodedText);
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(0);
+  ACell.AddByte($15);
+  if Text <> '' then
+    ACell.AddText(Text);
+  ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
 end;
 
 function TFn.Id: string;
@@ -6879,6 +7292,9 @@ begin
   FIndex := 0;
   FTitle := '';
   FTocFlags := 0;
+  FExtended := False;
+  FEtcFlags := 0;
+  FCtrlRefId := 0;
   FElements := TList<TElement>.Create();
   FCells := TList<UInt16>.Create();
   FCurrentCell := nil;
@@ -6914,6 +7330,36 @@ begin
   FTocFlags := AFlags;
 end;
 
+function TPage.Extended: Boolean;
+begin
+  Result := FExtended;
+end;
+
+procedure TPage.SetExtended(AExtended: Boolean);
+begin
+  FExtended := AExtended;
+end;
+
+function TPage.EtcFlags: UInt16;
+begin
+  Result := FEtcFlags;
+end;
+
+procedure TPage.SetEtcFlags(AFlags: UInt16);
+begin
+  FEtcFlags := AFlags;
+end;
+
+function TPage.CtrlRefId: UInt16;
+begin
+  Result := FCtrlRefId;
+end;
+
+procedure TPage.SetCtrlRefId(ARefId: UInt16);
+begin
+  FCtrlRefId := ARefId;
+end;
+
 function TPage.CellCount: Int;
 begin
   Result := FCells.Count;
@@ -6927,6 +7373,12 @@ end;
 function TPage.TocSize: Int;
 begin
   Result := 3 + 2 * FCells.Count + Length(FTitle);
+  if FExtended then
+  begin
+    Result := Result + 2;
+    if (FEtcFlags and $0040) <> 0 then
+      Result := Result + 2;
+  end;
 end;
 
 function TPage.CurrentCell: TCell;
@@ -6987,6 +7439,15 @@ begin
   AOut.PutByte(Byte(TocSize()));
   AOut.PutByte(FTocFlags);
   AOut.PutByte(Byte(FCells.Count));
+  // Extended TOC: flags word, then the control group index when
+  // setCtrl is set (Page::write in the C++; setPos/setSize/setStyle/
+  // setGroup are never set, so no origin/size/style/group follows).
+  if FExtended then
+  begin
+    AOut.PutWord(FEtcFlags);
+    if (FEtcFlags and $0040) <> 0 then
+      AOut.PutWord(FCtrlRefId);
+  end;
   for I := 0 to FCells.Count - 1 do
     AOut.PutWord(FCells.Items[I]);
   if FTitle <> '' then

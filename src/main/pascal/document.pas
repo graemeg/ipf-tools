@@ -147,6 +147,7 @@ type
     function NameitLookup(const AKey: string; var AExpansion: string): Boolean;
     function EntityChar(const AKey: string; var AChar: string): Boolean;
     function HeaderCutOff: Int;
+    procedure SetHeaderCutOff(AValue: Int);
     procedure DefineNameit(const ACommandText: string);
     function GlobalIndex(const AText: string): UInt16;
     procedure MarkWordPage(AIndex: UInt16; APage: Int);
@@ -529,6 +530,11 @@ end;
 function TDocument.HeaderCutOff: Int;
 begin
   Result := FHeaderCutOff;
+end;
+
+procedure TDocument.SetHeaderCutOff(AValue: Int);
+begin
+  FHeaderCutOff := AValue;
 end;
 
 procedure TDocument.DefineNameit(const ACommandText: string);
@@ -941,6 +947,7 @@ var
   Hn: THn;
   Fn: TFn;
   Flags: Byte;
+  Grp: TControlGroup;
 begin
   if APage.Head is THn then
   begin
@@ -948,7 +955,24 @@ begin
     Flags := Byte(Hn.Level());
     if HasNestedHeading(APage.Head) then
       Flags := Flags or $80;
+    if Hn.Extended() then
+      Flags := Flags or $20;
+    if Hn.Hidden() then
+      Flags := Flags or $40;
     APage.SetTocFlags(Flags);
+    APage.SetExtended(Hn.Extended());
+    APage.SetEtcFlags(Hn.EtcFlags());
+    if Hn.CtrlRefId() <> '' then
+    begin
+      Grp := FControls.GetGroupById(Hn.CtrlRefId());
+      if Grp = nil then
+        RecordError('No control group with id ' + Hn.CtrlRefId())
+      else
+        // TControls.AddGroup assigns 1-based indexes (unlike the
+        // C++ ControlGroup, whose index() is 0-based and is
+        // incremented by getGroupIndexById).
+        APage.SetCtrlRefId(Grp.Index());
+    end;
     APage.SetTitle(Hn.TitleText());
     if Hn.Res() <> 0 then
     begin
