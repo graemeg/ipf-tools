@@ -3,7 +3,7 @@ unit nls;
 interface
 
 uses
-  SysUtils, Generics.Collections, Streams, util, outbuffer;
+  SysUtils, Generics.Collections, Streams, util, outbuffer, codepage;
 
 type
   TBits32 = array[0..31] of Byte;
@@ -22,9 +22,29 @@ type
     FReference: string;
     FolChars: string;
     FBytes: UInt32;
+    FConverter: TCodePage;
+    FCountry: UInt16;
+    FCodePage: UInt16;
+    FUlBullets: array[0..2] of string;
+    FOlClosers: array[0..1] of string;
+    FCGFontFace: string;
+    FCGFontWidth: UInt16;
+    FCGFontHeight: UInt16;
+    FDbcsRanges: TList<UInt16>;
+    FGrammarChars: string;
+    FDoGrammar: Boolean;
     function LoadTextFile(const APath: string): string;
+    procedure AddGrammarItem(AChr1, AChr2: UInt32);
+    procedure ProcessGrammar(const AValue: string);
   public
     constructor Create;
+    destructor Destroy; override;
+    // Port of Nls::setLocalization: resolve ALoc via nlsconf.txt in
+    // AConfigDir (first line matching ALoc or 'default', as in
+    // CountryDef::nlsConfig), install the ICU converter, then load
+    // the locale's .nls and entity files. Raises Exception when
+    // nlsconf.txt cannot be read or no line matches.
+    procedure SetLocalization(const ALoc, AConfigDir: string);
     // Raises Exception when the key is not in the entity table.
     function EntityChar(const AKey: string): string;
     function TryEntityChar(const AKey: string; var AChar: string): Boolean;
@@ -35,9 +55,21 @@ type
     function WarningText: string;
     function ReferenceText: string;
     function OLChars: string;
-    // Writes the SBCS NLS table (CountryDef + TEXT/GRAPHIC grammar
-    // defs, 84 bytes) at the current position; returns its offset.
-    // DBCS grammar defs are out of scope for this SBCS-only port.
+    function UlBullet(ALevel: Int): string;
+    function OlClose(ALevel: Int): string;
+    function Converter: TCodePage;
+    function Country: UInt16;
+    function CodePage: UInt16;
+    function GrammarChars: string;
+    function DbcsRangeCount: Int;
+    function DbcsRangeAt(AIndex: Int): UInt16;
+    function CGraphicFontFace: string;
+    function CGraphicFontWidth: UInt16;
+    function CGraphicFontHeight: UInt16;
+    // Writes CountryDef + TEXT/GRAPHIC grammar defs at the current
+    // position; returns its offset. SBCS grammar defs are the
+    // fixed 32-byte bit tables; DBCS grammar defs carry the
+    // Grammar-section ranges (TEXT only, as in C++).
     function Write(AOut: TOutBuffer): UInt32;
     // Number of bytes written by the last Write call.
     function ByteLength: UInt32;
@@ -54,18 +86,125 @@ begin
   FWarning := 'Warning&colon.';
   FReference := 'Reference';
   FolChars := 'abcdefghijklmnopqrstuvwxyz';
+  // Defaults mirror helper/en_US.nls with the ibm850 converter and
+  // CountryDef's constructor values (country 1, code page 850), so
+  // a document can be compiled without resource files.
+  FConverter := CodePageForName('ibm850');
+  FCountry := 1;
+  FCodePage := 850;
+  FUlBullets[0] := '•';
+  FUlBullets[1] := '-';
+  FUlBullets[2] := '--';
+  FOlClosers[0] := '.';
+  FOlClosers[1] := ')';
+  FDbcsRanges := TList<UInt16>.Create();
 end;
 
+destructor TNls.Destroy;
+begin
+  FEntities.Free();
+  FDbcsRanges.Free();
+  FConverter.Free();
+  inherited Destroy();
+end;
+
+// Reads a resource file and decodes its bytes with the current
+// converter (IpfFile::gets converts MBCS/SBCS input to Unicode
+// through the ICU converter in C++).
 function TNls.LoadTextFile(const APath: string): string;
 var
   Reader: TStreamReader;
 begin
   Reader := TStreamReader.Create(TFileInputStream.Create(APath));
   try
-    Result := Reader.ReadAll();
+    Result := FConverter.Decode(Reader.ReadAll());
   finally
     Reader.Free();
   end;
+end;
+
+procedure TNls.SetLocalization(const ALoc, AConfigDir: string);
+var
+  Path: string;
+  Content: string;
+  Start: Int;
+  LineEnd: Int;
+  Line: string;
+  Fields: array[0..5] of string;
+  FieldCount: Int;
+  I: Int;
+  Token: string;
+  Found: Boolean;
+  CountryVal: UInt32;
+  CodePageVal: UInt32;
+  Base: string;
+begin
+  if AConfigDir = '' then
+    Path := 'nlsconf.txt'
+  else
+    Path := AConfigDir + '/nlsconf.txt';
+  if not FileExists(Path) then
+    raise Exception.Create('Cannot open nlsconf.txt: ' + Path);
+  Content := LoadTextFile(Path);
+  Found := False;
+  Start := 0;
+  while (Start < Length(Content)) and not Found do
+  begin
+    LineEnd := Pos(#10, Copy(Content, Start, Length(Content) - Start));
+    if LineEnd < 0 then
+      LineEnd := Length(Content)
+    else
+      LineEnd := Start + LineEnd;
+    Line := Trim(Copy(Content, Start, LineEnd - Start));
+    Start := LineEnd + 1;
+    if (Line = '') or (OrdAt(Line, 0) = Ord('#')) then
+      Continue;
+    // Split on whitespace into: locale, nls file, entity file,
+    // ICU converter, country, code page.
+    FieldCount := 0;
+    I := 0;
+    while (I < Length(Line)) and (FieldCount < 6) do
+    begin
+      while (I < Length(Line)) and
+            ((OrdAt(Line, I) = Ord(' ')) or (OrdAt(Line, I) = Ord(#9))) do
+        Inc(I);
+      if I >= Length(Line) then
+        Break;
+      Token := '';
+      while (I < Length(Line)) and
+            (OrdAt(Line, I) <> Ord(' ')) and (OrdAt(Line, I) <> Ord(#9)) do
+      begin
+        Token := Token + Chr(OrdAt(Line, I));
+        Inc(I);
+      end;
+      Fields[FieldCount] := Token;
+      Inc(FieldCount);
+    end;
+    if FieldCount < 6 then
+      Continue;
+    // First line matching the locale or 'default' wins, as in
+    // CountryDef::nlsConfig.
+    if (Fields[0] = ALoc) or (Fields[0] = 'default') then
+    begin
+      Found := True;
+      if not ParseUInt(Fields[4], CountryVal) then
+        CountryVal := 1;
+      if not ParseUInt(Fields[5], CodePageVal) then
+        CodePageVal := 850;
+      FConverter.Free();
+      FConverter := CodePageForName(Fields[3]);
+      FCountry := UInt16(CountryVal);
+      FCodePage := UInt16(CodePageVal);
+      if AConfigDir = '' then
+        Base := ''
+      else
+        Base := AConfigDir + '/';
+      LoadNlsFile(Base + Fields[1]);
+      LoadEntityFile(Base + Fields[2]);
+    end;
+  end;
+  if not Found then
+    raise Exception.Create('No nlsconf.txt entry for locale: ' + ALoc);
 end;
 
 function TNls.EntityChar(const AKey: string): string;
@@ -92,7 +231,7 @@ begin
   begin
     LineEnd := Pos(#10, Copy(Content, Start, Length(Content) - Start));
     if LineEnd < 0 then
-      LineEnd := Length(Content) - Start
+      LineEnd := Length(Content)
     else
       LineEnd := Start + LineEnd;
     Line := Trim(Copy(Content, Start, LineEnd - Start));
@@ -111,6 +250,7 @@ var
   Eq: Int;
   Key: string;
   Value: string;
+  TempVal: UInt32;
 begin
   Content := LoadTextFile(APath);
   Start := 0;
@@ -118,31 +258,167 @@ begin
   begin
     LineEnd := Pos(#10, Copy(Content, Start, Length(Content) - Start));
     if LineEnd < 0 then
-      LineEnd := Length(Content) - Start
+      LineEnd := Length(Content)
     else
       LineEnd := Start + LineEnd;
-    Line := Trim(Copy(Content, Start, LineEnd - Start));
+    // No Trim: C++ takes the line verbatim after EOL removal, so
+    // a bullet byte such as CP850 0x07 survives as the value.
+    Line := Copy(Content, Start, LineEnd - Start);
+    if (Length(Line) > 0) and (OrdAt(Line, Length(Line) - 1) = Ord(#13)) then
+      Line := Copy(Line, 0, Length(Line) - 1);
+    Start := LineEnd + 1;
     if (Line <> '') and (OrdAt(Line, 0) <> Ord('#')) then
     begin
-      Eq := Pos('=', Line);
-      if Eq >= 0 then
+      if Line = 'Grammar' then
+        FDoGrammar := True
+      else if Line = 'eGrammar' then
+        FDoGrammar := False
+      else
       begin
-        Key := Trim(Copy(Line, 0, Eq));
-        Value := KillQuotes(Trim(Copy(Line, Eq + 1, Length(Line) - Eq - 1)));
-        if Key = 'Note' then
-          FNote := Value
-        else if Key = 'Caution' then
-          FCaution := Value
-        else if Key = 'Warning' then
-          FWarning := Value
-        else if Key = 'Reference' then
-          FReference := Value
-        else if Key = 'olChars' then
-          FolChars := Value;
+        Eq := Pos('=', Line);
+        if Eq >= 0 then
+        begin
+          Key := Trim(Copy(Line, 0, Eq));
+          // C++ takes the value verbatim after '=' (no trim).
+          Value := Copy(Line, Eq + 1, Length(Line) - Eq - 1);
+          if FDoGrammar then
+          begin
+            if Key = 'Words' then
+              ProcessGrammar(Value);
+            // RemoveNL is a FIXME no-op in C++ too.
+          end
+          else if Key = 'Note' then
+            FNote := KillQuotes(Value)
+          else if Key = 'Caution' then
+            FCaution := KillQuotes(Value)
+          else if Key = 'Warning' then
+            FWarning := KillQuotes(Value)
+          else if Key = 'Reference' then
+            FReference := KillQuotes(Value)
+          else if Key = 'olChars' then
+            FolChars := Value
+          else if Key = 'olClose1' then
+            FOlClosers[0] := Value
+          else if Key = 'olClose2' then
+            FOlClosers[1] := Value
+          else if Key = 'ulItemId1' then
+            FUlBullets[0] := Value
+          else if Key = 'ulItemId2' then
+            FUlBullets[1] := Value
+          else if Key = 'ulItemId3' then
+            FUlBullets[2] := Value
+          else if Key = 'cgraphicFontFaceName' then
+            FCGFontFace := KillQuotes(Value)
+          else if Key = 'cgraphicFontWidth' then
+          begin
+            if ParseUInt(Value, TempVal) then
+              FCGFontWidth := UInt16(TempVal)
+            else
+              FCGFontWidth := 0;
+          end
+          else if Key = 'cgraphicFontHeight' then
+          begin
+            if ParseUInt(Value, TempVal) then
+              FCGFontHeight := UInt16(TempVal)
+            else
+              FCGFontHeight := 0;
+          end;
+        end;
       end;
     end;
-    Start := LineEnd + 1;
   end;
+end;
+
+// C++ Nls::addGrammarItem: record the range in the DBCS TEXT
+// grammar table and accumulate the grammar character set.
+procedure TNls.AddGrammarItem(AChr1, AChr2: UInt32);
+var
+  C: UInt32;
+begin
+  for C := AChr1 to AChr2 do
+    FGrammarChars := FGrammarChars + Chr(Byte(C));
+  FDbcsRanges.Add(UInt16(AChr1));
+  FDbcsRanges.Add(UInt16(AChr2));
+end;
+
+// C++ Nls::processGrammar: '+'-separated items, each a single
+// character or a 'chr1-chr2' range.
+procedure TNls.ProcessGrammar(const AValue: string);
+var
+  Start: Int;
+  PlusPos: Int;
+  Item: string;
+begin
+  Start := 0;
+  while Start <= Length(AValue) do
+  begin
+    PlusPos := Pos('+', Copy(AValue, Start, Length(AValue) - Start));
+    if PlusPos < 0 then
+      PlusPos := Length(AValue)
+    else
+      PlusPos := Start + PlusPos;
+    Item := Copy(AValue, Start, PlusPos - Start);
+    if Length(Item) > 1 then
+      AddGrammarItem(OrdAt(Item, 0), OrdAt(Item, 2))
+    else if Length(Item) = 1 then
+      AddGrammarItem(OrdAt(Item, 0), OrdAt(Item, 0));
+    Start := PlusPos + 1;
+  end;
+end;
+
+function TNls.UlBullet(ALevel: Int): string;
+begin
+  Result := FUlBullets[ALevel mod 3];
+end;
+
+function TNls.OlClose(ALevel: Int): string;
+begin
+  Result := FOlClosers[ALevel mod 2];
+end;
+
+function TNls.Converter: TCodePage;
+begin
+  Result := FConverter;
+end;
+
+function TNls.Country: UInt16;
+begin
+  Result := FCountry;
+end;
+
+function TNls.CodePage: UInt16;
+begin
+  Result := FCodePage;
+end;
+
+function TNls.GrammarChars: string;
+begin
+  Result := FGrammarChars;
+end;
+
+function TNls.DbcsRangeCount: Int;
+begin
+  Result := FDbcsRanges.Count;
+end;
+
+function TNls.DbcsRangeAt(AIndex: Int): UInt16;
+begin
+  Result := FDbcsRanges[AIndex];
+end;
+
+function TNls.CGraphicFontFace: string;
+begin
+  Result := FCGFontFace;
+end;
+
+function TNls.CGraphicFontWidth: UInt16;
+begin
+  Result := FCGFontWidth;
+end;
+
+function TNls.CGraphicFontHeight: UInt16;
+begin
+  Result := FCGFontHeight;
 end;
 
 function TNls.NoteText: string;
@@ -182,38 +458,68 @@ begin
     AOut.PutByte(ABits[I]);
 end;
 
+procedure WriteDbcsGrammarDef(AOut: TOutBuffer; AType: Byte;
+  const ARanges: TList<UInt16>);
+var
+  I: Int;
+begin
+  // DbcsGrammarDef::write: size word (4 + 2 per range word),
+  // type byte, format 1, then the range words.
+  AOut.PutWord(UInt16(4 + 2 * ARanges.Count));
+  AOut.PutByte(AType);
+  AOut.PutByte(1);
+  for I := 0 to ARanges.Count - 1 do
+    AOut.PutWord(ARanges[I]);
+end;
+
 function TNls.Write(AOut: TOutBuffer): UInt32;
 var
   TextBits: TBits32;
   GraphicBits: TBits32;
+  EmptyRanges: TList<UInt16>;
 begin
-  // Default grammar bit tables, from Nls::SbcsGrammarDef::
-  // setDefaultBits: TEXT (defbits[0]) then GRAPHIC (defbits[1]).
-  TextBits[0] := $00; TextBits[1] := $00; TextBits[2] := $00;
-  TextBits[3] := $00; TextBits[4] := $00; TextBits[5] := $00;
-  TextBits[6] := $FF; TextBits[7] := $C0; TextBits[8] := $7F;
-  TextBits[9] := $FF; TextBits[10] := $FF; TextBits[11] := $E0;
-  TextBits[12] := $7F; TextBits[13] := $FF; TextBits[14] := $FF;
-  TextBits[15] := $E0;
-  GraphicBits[0] := $7F; GraphicBits[1] := $FF; GraphicBits[2] := $FF;
-  GraphicBits[3] := $FF; GraphicBits[16] := $FF; GraphicBits[17] := $FF;
-  GraphicBits[18] := $FF; GraphicBits[19] := $FF; GraphicBits[20] := $FF;
-  GraphicBits[21] := $FF; GraphicBits[22] := $FF; GraphicBits[23] := $FF;
-  GraphicBits[24] := $FF; GraphicBits[25] := $FF; GraphicBits[26] := $FF;
-  GraphicBits[27] := $FF; GraphicBits[28] := $FF; GraphicBits[29] := $FF;
-  GraphicBits[30] := $FF; GraphicBits[31] := $FF;
   Result := UInt32(AOut.Position());
-  // CountryDef (defaults, as in CountryDef's constructor: no
-  // nlsconf.txt is consulted in this port).
+  // CountryDef, from SetLocalization (defaults: country 1,
+  // code page 850, as in CountryDef's constructor).
   AOut.PutWord(12);
   AOut.PutByte(0);   // type CONTROL
   AOut.PutByte(0);   // format
   AOut.PutWord(256); // value
-  AOut.PutWord(1);   // country
-  AOut.PutWord(850); // code page
+  AOut.PutWord(FCountry);
+  AOut.PutWord(FCodePage);
   AOut.PutWord(0);   // reserved
-  WriteSbcsGrammarDef(AOut, 1, TextBits);    // type TEXT
-  WriteSbcsGrammarDef(AOut, 2, GraphicBits); // type GRAPHIC
+  if FConverter.IsDBCS() then
+  begin
+    // DBCS: TEXT grammar carries the Grammar-section ranges,
+    // GRAPHIC is empty (C++ never populates _dbcsG).
+    WriteDbcsGrammarDef(AOut, 1, FDbcsRanges);
+    EmptyRanges := TList<UInt16>.Create();
+    try
+      WriteDbcsGrammarDef(AOut, 2, EmptyRanges);
+    finally
+      EmptyRanges.Free();
+    end;
+  end
+  else
+  begin
+    // Default grammar bit tables, from Nls::SbcsGrammarDef::
+    // setDefaultBits: TEXT (defbits[0]) then GRAPHIC (defbits[1]).
+    TextBits[0] := $00; TextBits[1] := $00; TextBits[2] := $00;
+    TextBits[3] := $00; TextBits[4] := $00; TextBits[5] := $00;
+    TextBits[6] := $FF; TextBits[7] := $C0; TextBits[8] := $7F;
+    TextBits[9] := $FF; TextBits[10] := $FF; TextBits[11] := $E0;
+    TextBits[12] := $7F; TextBits[13] := $FF; TextBits[14] := $FF;
+    TextBits[15] := $E0;
+    GraphicBits[0] := $7F; GraphicBits[1] := $FF; GraphicBits[2] := $FF;
+    GraphicBits[3] := $FF; GraphicBits[16] := $FF; GraphicBits[17] := $FF;
+    GraphicBits[18] := $FF; GraphicBits[19] := $FF; GraphicBits[20] := $FF;
+    GraphicBits[21] := $FF; GraphicBits[22] := $FF; GraphicBits[23] := $FF;
+    GraphicBits[24] := $FF; GraphicBits[25] := $FF; GraphicBits[26] := $FF;
+    GraphicBits[27] := $FF; GraphicBits[28] := $FF; GraphicBits[29] := $FF;
+    GraphicBits[30] := $FF; GraphicBits[31] := $FF;
+    WriteSbcsGrammarDef(AOut, 1, TextBits);    // type TEXT
+    WriteSbcsGrammarDef(AOut, 2, GraphicBits); // type GRAPHIC
+  end;
   FBytes := UInt32(AOut.Position()) - Result;
 end;
 

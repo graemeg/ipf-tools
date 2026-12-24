@@ -36,6 +36,7 @@ type
   public
     constructor Create(const AName: string);
     function IsDBCS: Boolean;
+    function Name: string;
     // Unicode (UTF-8 string) -> codepage bytes.
     function Convert(const S: string): string;
     // Codepage bytes -> Unicode (UTF-8 string).
@@ -130,6 +131,11 @@ end;
 function TCodePage.IsDBCS: Boolean;
 begin
   Result := FIsDbcs;
+end;
+
+function TCodePage.Name: string;
+begin
+  Result := FName;
 end;
 
 procedure TCodePage.ParseUcm(const Text: string);
