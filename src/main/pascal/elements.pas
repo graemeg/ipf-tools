@@ -420,7 +420,9 @@ type
   TUl = class(TTag)
   private
     FCompact: Boolean;
+    FVeryCompact: Boolean;
     FEndUlSeen: Boolean;
+    function ParseAttributes: TToken; override;
   public
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
@@ -3393,12 +3395,51 @@ begin
     APage.AddElement(TEndUl.Create(FContext, Self, FLine, FCol));
 end;
 
+function TUl.ParseAttributes: TToken;
+var
+  Tok: TToken;
+begin
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttFlag then
+    begin
+      if Tok.Text = 'compact' then
+        FCompact := True
+      else if Tok.Text = 'verycompact' then
+        FVeryCompact := True
+      else
+        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
+          IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttAttribute then
+    begin
+      FContext.RecordError('Attribute ' + Tok.Text + ' not defined at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := FContext.NextToken();
+end;
+
 function TUl.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
   Child: TElement;
 begin
   FCompact := False;
+  FVeryCompact := False;
   FEndUlSeen := False;
   Tok := ParseAttributes();
   while (Tok.Kind <> ttEnd) and
