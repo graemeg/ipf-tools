@@ -1211,16 +1211,27 @@ function TTag.ParseAttributes: TToken;
 var
   Tok: TToken;
 begin
+  // Tag::parseAttributes in the C++: a tag that takes no
+  // attributes reports ERR1_NOATTR for attributes/flags and
+  // ERR1_TAGSYNTAX for anything else (fatal on error tag/EOF).
   Tok := FContext.NextToken();
   while Tok.Kind <> ttTagEnd do
   begin
-    if Tok.Kind = ttErrorTag then
+    if Tok.Kind = ttAttribute then
+      FContext.RecordError('Attribute not defined at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttFlag then
+      FContext.RecordError('Flag not defined at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttErrorTag then
       raise Exception.Create('Syntax error in tag at line ' +
         IntToStr(Tok.Line))
     else if Tok.Kind = ttEnd then
       raise Exception.Create('Unexpected end of input in tag')
     else
-      Tok := FContext.NextToken();
+      FContext.RecordError('Tag syntax error at line ' +
+        IntToStr(Tok.Line));
+    Tok := FContext.NextToken();
   end;
   Result := FContext.NextToken();
 end;
@@ -6622,13 +6633,23 @@ begin
         FName := Value
       else if Key = 'align' then
       begin
-        FFlags := FFlags and $F8;
+        // As in the C++: mask the align bits only on a valid
+        // value; a bad value errors and leaves them unchanged.
         if Value = 'left' then
-          FFlags := FFlags or 1
+        begin
+          FFlags := FFlags and $F8;
+          FFlags := FFlags or 1;
+        end
         else if Value = 'right' then
-          FFlags := FFlags or 2
+        begin
+          FFlags := FFlags and $F8;
+          FFlags := FFlags or 2;
+        end
         else if Value = 'center' then
-          FFlags := FFlags or 4
+        begin
+          FFlags := FFlags and $F8;
+          FFlags := FFlags or 4;
+        end
         else
           FContext.RecordError('Bad align value at line ' + IntToStr(Tok.Line));
       end
@@ -6696,6 +6717,14 @@ begin
       if Tok.TagId = utArtLink then
         FHypergraphic := True;
       Break;
+    end
+    else if (Tok.Kind = ttErrorTag) or (Tok.Kind = ttErrorEntity) then
+    begin
+      // As in the C++: report the error token and keep
+      // scanning for a following :artlink.
+      FContext.RecordError('Undefined tag or entity at line ' +
+        IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
     end
     else
       Break;

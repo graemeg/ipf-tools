@@ -26,6 +26,11 @@ type
     procedure TestArtworkMissingFileRecordsError;
     procedure TestArtworkLinkFileProvidesArtlink;
     procedure TestArtworkMissingLinkFileRecordsError;
+    procedure TestArtworkBadAlignKeepsPreviousAlign;
+    procedure TestArtworkAlignReplacesPreviousAlign;
+    procedure TestArtworkErrorEntityBeforeArtlinkStillHypergraphic;
+    procedure TestArtlinkAttributeOnTagErrors;
+    procedure TestArtlinkBadTagErrorsAndLinkStillParsed;
   end;
 
 implementation
@@ -304,6 +309,106 @@ begin
   D.Build();
   AssertTrue(D.ErrorCount() > 0);
   AssertEquals(0, Int(D.BitmapOffset('wipfc-test-no-such.bmp')));
+end;
+
+procedure TTestArtwork.TestArtworkBadAlignKeepsPreviousAlign;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // The C++ only masks the align bits on a valid align value;
+  // a bad value reports ERR2_VALUE and leaves LEFT set.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp" align=left align=bogus.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  C := D.CellAt(0);
+  AssertEquals(1, CellByte(C, 3));
+end;
+
+procedure TTestArtwork.TestArtworkAlignReplacesPreviousAlign;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp" align=left align=right.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(2, CellByte(C, 3));
+end;
+
+procedure TTestArtwork.TestArtworkErrorEntityBeforeArtlinkStillHypergraphic;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // The C++ reports ERR1_TAGNOTDEF for an error token between
+  // :artwork and :artlink and keeps scanning, so the :artlink
+  // still makes the artwork a hypergraphic.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 id=target. Target' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    '&copy' + #10 +
+    ':artlink.' + #10 +
+    ':link refid=target.' + #10 +
+    ':eartlink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  C := D.CellAt(1);
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(8, CellByte(C, 1));
+  AssertEquals($0F, CellByte(C, 2));
+  AssertEquals(0, CellByte(C, 3));
+end;
+
+procedure TTestArtwork.TestArtlinkAttributeOnTagErrors;
+var
+  D: TDocument;
+begin
+  // Tag::parseAttributes reports ERR1_NOATTR for attributes
+  // and flags on a tag that takes none.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 id=target. Target' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artlink foo=bar.' + #10 +
+    ':link refid=target.' + #10 +
+    ':eartlink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestArtwork.TestArtlinkBadTagErrorsAndLinkStillParsed;
+var
+  D: TDocument;
+  C: TCell;
+  I: Int;
+  Found: Boolean;
+begin
+  // parseCleanup reports the bad tag, skips its attributes
+  // and the :artlink loop continues with the following :link.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 id=target. Target' + #10 +
+    ':h1. Heading' + #10 +
+    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artlink.' + #10 +
+    ':p.' + #10 +
+    ':link refid=target.' + #10 +
+    ':eartlink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  C := D.CellAt(1);
+  Found := False;
+  for I := 0 to C.TextCount() - 4 do
+    if (CellByte(C, I) = $FF) and (CellByte(C, I + 1) = 4) and
+       (CellByte(C, I + 2) = 4) and (CellByte(C, I + 3) = 0) then
+      Found := True;
+  AssertTrue(Found);
 end;
 
 end.
