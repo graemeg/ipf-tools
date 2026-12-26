@@ -29,6 +29,7 @@ type
     procedure TestCompileMissingInputFails;
     procedure TestCompileInvalidSourceFails;
     procedure TestWipfcEnvironmentCheck;
+    procedure TestLoadLocalizationUsesNlsconf;
   end;
 
 implementation
@@ -260,6 +261,34 @@ begin
   // that it matches GetEnvironmentVariable.
   AssertEquals(GetEnvironmentVariable('WIPFC') <> '',
     TCompiler.WipfcEnvironmentSet());
+end;
+
+procedure TTestCompiler.TestLoadLocalizationUsesNlsconf;
+var
+  C: TCompiler;
+  Doc: TDocument;
+begin
+  // nlsconf.txt selects the ibm852 converter / code page 852 for
+  // en_US, not the <loc>.nls + default ibm850 fallback.
+  ForceDirectories('wipfc-test-loc');
+  WriteTextFile('wipfc-test-loc/nlsconf.txt',
+    'en_US  en_US.nls  entity.txt  ibm852  1  852' + #10);
+  WriteTextFile('wipfc-test-loc/en_US.nls',
+    'ulItemId1=Z' + #10 +
+    'ulItemId2=-' + #10 +
+    'ulItemId3=--' + #10);
+  WriteTextFile('wipfc-test-loc/entity.txt', '');
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-l', 'en_US',
+    'wipfc-test-loc.ipf'])));
+  Doc := TDocument.Create();
+  try
+    C.LoadLocalizationAt(Doc, 'wipfc-test-loc');
+    AssertEquals(852, Doc.NlsTable().CodePage());
+    AssertEquals('Z', Doc.NlsTable().UlBullet(0));
+  finally
+    Doc.Free();
+  end;
 end;
 
 end.

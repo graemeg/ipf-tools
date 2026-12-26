@@ -29,7 +29,7 @@ type
     FSearch: Boolean;
     FXRef: Boolean;
     FInfoMessage: string;
-    // Loads <WIPFC>/<loc>.nls and <WIPFC>/entity.txt when present.
+    // Loads localization from the WIPFC environment directory.
     procedure LoadLocalization(ADoc: TDocument);
   public
     constructor Create;
@@ -56,6 +56,12 @@ type
     function InfoMessage: string;
     procedure PrintBanner;
     procedure PrintUsage;
+    // Loads localization from an explicit directory (the WIPFC
+    // directory in practice): when nlsconf.txt is present it
+    // selects converter/country/code page and the .nls + entity
+    // files via TNls.SetLocalization (CountryDef::nlsConfig);
+    // otherwise falls back to <loc>.nls + entity.txt directly.
+    procedure LoadLocalizationAt(ADoc: TDocument; const ABase: string);
   end;
 
 implementation
@@ -249,15 +255,29 @@ begin
 end;
 
 procedure TCompiler.LoadLocalization(ADoc: TDocument);
+begin
+  LoadLocalizationAt(ADoc, GetEnvironmentVariable('WIPFC'));
+end;
+
+procedure TCompiler.LoadLocalizationAt(ADoc: TDocument;
+  const ABase: string);
 var
   Base: string;
   Path: string;
 begin
-  Base := GetEnvironmentVariable('WIPFC');
-  if Base = '' then
+  if ABase = '' then
     Exit;
+  Base := ABase;
   if OrdAt(Base, Length(Base) - 1) <> Ord('/') then
     Base := Base + '/';
+  if FileExists(Base + 'nlsconf.txt') then
+  begin
+    // As in Nls::setLocalization, the config file drives the
+    // converter, country, code page and resource file names.
+    ADoc.NlsTable().SetLocalization(FLocalization, Copy(Base, 0,
+      Length(Base) - 1));
+    Exit;
+  end;
   Path := Base + FLocalization + '.nls';
   if FileExists(Path) then
     ADoc.NlsTable().LoadNlsFile(Path);
