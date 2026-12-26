@@ -111,8 +111,8 @@ type
     procedure WriteSynonyms(AOut: TOutBuffer);
     function WriteIndex(AOut: TOutBuffer): UInt32;
     function WriteICmd(AOut: TOutBuffer): UInt32;
-    // Attaches one :i2 to its :i1 (by refid, or the most recent
-    // :i1 when no refid is given).
+    // Attaches one :i2 to its :i1 by refid= (empty/unknown refids
+    // error and attach nothing).
     procedure AttachI2(AItem: TI2);
   public
     constructor Create;
