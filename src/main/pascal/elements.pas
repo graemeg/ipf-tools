@@ -3365,13 +3365,13 @@ begin
           FContext.AddToDict(FId);
       end
       else
-        FContext.RecordError('Attribute ' + Key + ' not yet supported at line ' +
+        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
           IntToStr(Tok.Line));
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not yet supported at line ' +
+      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
         IntToStr(Tok.Line));
       Tok := FContext.NextToken();
     end
@@ -3402,7 +3402,9 @@ begin
   begin
     if (Tok.Kind = ttTag) and (Tok.TagId = utEFN) then
     begin
-      Tok := SkipAttributes();
+      // Fn::parse uses Tag::parseAttributes for :efn, which
+      // reports attributes/flags instead of skipping them.
+      Tok := inherited ParseAttributes();
       Break;
     end
     else if ParseInline(Tok) then
