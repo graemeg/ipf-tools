@@ -1126,7 +1126,13 @@ type
     FCells: TList<UInt16>;
     FCurrentCell: TCell;
     FConverter: TCodePage;
+    // TOC entry size computed by Write (after title truncation);
+    // -1 until then. Page::write caches _toc.hdrsize the same way.
+    FComputedTocSize: Int;
     function ConvertText(const S: string): string;
+    // TOC entry size without the title: the 3-byte TOC header,
+    // the extended flags/control words, and the cell indexes.
+    function TocBaseSize: Int;
   public
     constructor Create(AHead: TElement; AContext: IParseContext);
     property Head: TElement read FHead;
@@ -8530,6 +8536,7 @@ begin
   FElements := TList<TElement>.Create();
   FCells := TList<UInt16>.Create();
   FCurrentCell := nil;
+  FComputedTocSize := -1;
 end;
 
 function TPage.Index: Int;
@@ -8638,15 +8645,24 @@ begin
   Result := FCells.Items[AIndex];
 end;
 
-function TPage.TocSize: Int;
+function TPage.TocBaseSize: Int;
 begin
-  Result := 3 + 2 * FCells.Count + Length(FTitle);
+  Result := 3 + 2 * FCells.Count;
   if FExtended then
   begin
     Result := Result + 2;
     if (FEtcFlags and $0040) <> 0 then
       Result := Result + 2;
   end;
+end;
+
+function TPage.TocSize: Int;
+begin
+  if FComputedTocSize >= 0 then
+    Result := FComputedTocSize
+  else
+    // Before Write, count the encoded (locale code page) title.
+    Result := TocBaseSize() + Length(ConvertText(FTitle));
 end;
 
 function TPage.CurrentCell: TCell;
@@ -8702,9 +8718,24 @@ end;
 function TPage.Write(AOut: TOutBuffer): UInt32;
 var
   I: Int;
+  EncodedTitle: string;
+  MaxTitleLen: Int;
 begin
   Result := UInt32(AOut.Position());
-  AOut.PutByte(Byte(TocSize()));
+  // Page::write: a TOC entry is at most 255 bytes (the hdrsize
+  // byte). A title that would overflow it is truncated, after
+  // conversion to the locale code page, and reported.
+  EncodedTitle := ConvertText(FTitle);
+  MaxTitleLen := 255 - TocBaseSize();
+  if MaxTitleLen < 0 then
+    MaxTitleLen := 0;
+  if Length(EncodedTitle) > MaxTitleLen then
+  begin
+    FContext.RecordError('TOC entry title too long; truncated');
+    EncodedTitle := Copy(EncodedTitle, 0, MaxTitleLen);
+  end;
+  FComputedTocSize := TocBaseSize() + Length(EncodedTitle);
+  AOut.PutByte(Byte(FComputedTocSize));
   AOut.PutByte(FTocFlags);
   AOut.PutByte(Byte(FCells.Count));
   // Extended TOC: flags word, then the control group index when
@@ -8718,8 +8749,8 @@ begin
   end;
   for I := 0 to FCells.Count - 1 do
     AOut.PutWord(FCells.Items[I]);
-  if FTitle <> '' then
-    AOut.PutString(ConvertText(FTitle));
+  if EncodedTitle <> '' then
+    AOut.PutString(EncodedTitle);
 end;
 
 end.

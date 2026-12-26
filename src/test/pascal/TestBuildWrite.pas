@@ -30,6 +30,9 @@ type
     procedure TestWriteDictContainsWords;
     procedure TestBuildNestedHeadingHasChildrenFlag;
     procedure TestWriteConvertsHeaderAndPageTitles;
+    procedure TestWriteTruncatesLongPageTitle;
+    procedure TestWriteTitleAtTocLimitFits;
+    procedure TestWriteTocSizeUsesEncodedTitleLength;
   end;
 
 implementation
@@ -410,6 +413,104 @@ begin
       if OrdAt(Data, I) = $82 then
         Inc(Found82);
     AssertTrue('header and page titles both converted', Found82 >= 2);
+  finally
+    Buf.Free();
+  end;
+end;
+
+procedure TTestBuildWrite.TestWriteTruncatesLongPageTitle;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+  Title: string;
+  I: Int;
+  TocOff: Int;
+begin
+  // Page::write caps a TOC entry at 255 bytes: with one cell the
+  // fixed part is 5 bytes, so a 300-character title is cut to
+  // 250 bytes and reports an error.
+  Title := '';
+  for I := 1 to 300 do
+    Title := Title + 'a';
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. ' + Title + #10 +
+    ':p. Hello' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Buf := TOutBuffer.Create();
+  try
+    D.Write(Buf);
+    Data := Buf.ToString();
+    AssertEquals(1, D.ErrorCount());
+    TocOff := Int(D.Header().TocOffset);
+    AssertEquals(255, OrdAt(Data, TocOff));
+    AssertEquals(255, Int(D.Header().TocSize));
+    for I := 0 to 249 do
+      AssertEquals(Ord('a'), OrdAt(Data, TocOff + 5 + I));
+    // The byte right after the truncated title is the first
+    // TOC-offset table entry, not more title text.
+    AssertTrue(OrdAt(Data, TocOff + 255) <> Ord('a'));
+  finally
+    Buf.Free();
+  end;
+end;
+
+procedure TTestBuildWrite.TestWriteTitleAtTocLimitFits;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+  Title: string;
+  I: Int;
+begin
+  // A title that fills the entry to exactly 255 bytes (5 fixed +
+  // 250 title) is written whole, with no error.
+  Title := '';
+  for I := 1 to 250 do
+    Title := Title + 'a';
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. ' + Title + #10 +
+    ':p. Hello' + #10 +
+    ':euserdoc.' + #10);
+  Buf := TOutBuffer.Create();
+  try
+    D.Write(Buf);
+    Data := Buf.ToString();
+    AssertEquals(0, D.ErrorCount());
+    AssertEquals(255, OrdAt(Data, Int(D.Header().TocOffset)));
+    AssertEquals(255, Int(D.Header().TocSize));
+  finally
+    Buf.Free();
+  end;
+end;
+
+procedure TTestBuildWrite.TestWriteTocSizeUsesEncodedTitleLength;
+var
+  D: TDocument;
+  Buf: TOutBuffer;
+  Data: string;
+  Title: string;
+  I: Int;
+begin
+  // 'é' is two UTF-8 bytes in the Unicode title but one ibm850
+  // byte in the TOC entry: 200 of them fit (5 + 200 = 205) and
+  // the hdrsize byte must count encoded bytes, not Unicode bytes.
+  Title := '';
+  for I := 1 to 200 do
+    Title := Title + 'é';
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. ' + Title + #10 +
+    ':p. Hello' + #10 +
+    ':euserdoc.' + #10);
+  Buf := TOutBuffer.Create();
+  try
+    D.Write(Buf);
+    Data := Buf.ToString();
+    AssertEquals(0, D.ErrorCount());
+    AssertEquals(205, OrdAt(Data, Int(D.Header().TocOffset)));
+    AssertEquals(205, Int(D.Header().TocSize));
+    AssertEquals($82, OrdAt(Data, Int(D.Header().TocOffset) + 5));
   finally
     Buf.Free();
   end;

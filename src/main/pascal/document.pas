@@ -1228,6 +1228,11 @@ var
   TempItem: TIndexItem;
 begin
   Result := 0;
+  // As in Document::writeIndex, reset the counts before the
+  // empty check so a stale value is never left behind.
+  FHeader.IndexCount := 0;
+  FHeader.IndexSize := 0;
+  FExtHeader.GIndexCount := 0;
   if FIndexList.Count = 0 then
     Exit;
   // Sort primaries by effective key (IndexItem::operator<).
@@ -1244,9 +1249,6 @@ begin
     FIndexList.Items[J + 1] := Temp;
   end;
   Result := UInt32(AOut.Position());
-  FHeader.IndexCount := 0;
-  FHeader.IndexSize := 0;
-  FExtHeader.GIndexCount := 0;
   for I := 0 to FIndexList.Count - 1 do
   begin
     Roots := FIndexList.Items[I].SynRoots();
@@ -1294,6 +1296,10 @@ var
   Temp: TICmd;
 begin
   Result := 0;
+  // As in Document::writeICmd, reset the counts before the
+  // empty check so a stale value is never left behind.
+  FHeader.IcmdCount := 0;
+  FHeader.IcmdSize := 0;
   if FIcmdList.Count = 0 then
     Exit;
   for I := 1 to FIcmdList.Count - 1 do
@@ -1309,8 +1315,6 @@ begin
     FIcmdList.Items[J + 1] := Temp;
   end;
   Result := UInt32(AOut.Position());
-  FHeader.IcmdCount := 0;
-  FHeader.IcmdSize := 0;
   for I := 0 to FIcmdList.Count - 1 do
   begin
     FIcmdList.Items[I].Item().SetConverter(FNls.Converter());
