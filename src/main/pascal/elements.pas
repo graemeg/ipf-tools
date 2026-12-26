@@ -6444,13 +6444,9 @@ begin
       else if Key = 'objectinfo' then
         FObjectInfo := Value
       else if Key = 'objectid' then
-      begin
-        if ParseUInt(Value, Number) then
-          FObjectId := UInt16(Number)
-        else
-          FContext.RecordError('Bad objectid value at line ' +
-            IntToStr(Tok.Line));
-      end
+        // wcstoul(value, 0, 10) truncated to a word, as in the C++;
+        // no digits is 0 (reported as missing by Parse).
+        FObjectId := WcstoulWord(Value)
       else if Key = 'vpx' then
       begin
         FDoOrigin := True;
@@ -6591,6 +6587,7 @@ procedure TAcViewport.BuildText(ACell: TCell);
 var
   Start: Int;
   DataSize: Int;
+  Flag: Int;
 begin
   if (FObjectId = 0) or (FObjectName = '') then
     Exit;
@@ -6613,10 +6610,13 @@ begin
     ACell.AddText(FObjectInfo);
   if FDoOrigin or FDoSize then
   begin
+    // 0xC0 | (origin ? 1 : 0) | (size ? 2 : 0), as in the C++.
+    Flag := $C0;
     if FDoOrigin then
-      ACell.AddByte($C3)
-    else
-      ACell.AddByte($C2);
+      Flag := Flag or 1;
+    if FDoSize then
+      Flag := Flag or 2;
+    ACell.AddByte(Byte(Flag));
     ACell.AddByte(0);
     if FDoOrigin then
     begin
