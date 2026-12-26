@@ -4286,6 +4286,10 @@ begin
     end;
     if ParseInline(Tok) then
       Continue
+    else if Tok.Kind = ttTag then
+      // As in Xmp::parse: a tag parseInline does not handle is
+      // a parseCleanup error; the :xmp keeps scanning for :exmp.
+      ParseCleanup(Tok)
     else
       Break;
   end;
@@ -4302,7 +4306,9 @@ end;
 
 function TEndXmp.Parse(ATok: TToken): TToken;
 begin
-  Result := SkipAttributes();
+  // EXmp has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes/flags on :exmp instead of skipping them.
+  Result := ParseAttributes();
 end;
 
 procedure TEndXmp.BuildText(ACell: TCell);
@@ -6666,6 +6672,10 @@ begin
       if (Tok.Kind = ttTag) and (Tok.TagId = utECGraphic) then
         Break;
     end
+    else if Tok.Kind = ttTag then
+      // As in CGraphic::parse: a tag parseInline does not handle
+      // is a parseCleanup error; scanning continues for :ecgraphic.
+      ParseCleanup(Tok)
     else
       Break;
   end;
@@ -6681,7 +6691,9 @@ end;
 
 function TECGraphic.Parse(ATok: TToken): TToken;
 begin
-  Result := SkipAttributes();
+  // ECGraphic has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes/flags on :ecgraphic instead of skipping.
+  Result := ParseAttributes();
 end;
 
 procedure TECGraphic.BuildText(ACell: TCell);

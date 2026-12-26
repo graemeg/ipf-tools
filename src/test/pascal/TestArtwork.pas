@@ -16,6 +16,8 @@ type
     procedure WritePic(const APath: string);
   published
     procedure TestCGraphicEncodesMonospaced;
+    procedure TestEndCGraphicWithAttributeErrors;
+    procedure TestCGraphicBlockTagCleanedUp;
     procedure TestArtworkEncodesBitmapImage;
     procedure TestArtworkAlignAndFitFlags;
     procedure TestArtworkWithArtlinkIsHypergraphic;
@@ -98,6 +100,39 @@ begin
   AssertEquals($0B, CellByte(C, 2));
   AssertEquals($FF, CellByte(C, C.TextCount() - 3));
   AssertEquals(2, CellByte(C, C.TextCount() - 2));
+  AssertEquals($0C, CellByte(C, C.TextCount() - 1));
+end;
+
+procedure TTestArtwork.TestEndCGraphicWithAttributeErrors;
+var
+  D: TDocument;
+begin
+  // ECGraphic has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes instead of skipping them.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':cgraphic.' + #10 +
+    'text' + #10 +
+    ':ecgraphic foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestArtwork.TestCGraphicBlockTagCleanedUp;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // A block tag inside :cgraphic is a parseCleanup error, but
+  // the :cgraphic keeps scanning for :ecgraphic.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':cgraphic.' + #10 +
+    'before :p. after' + #10 +
+    ':ecgraphic.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  C := D.CellAt(0);
   AssertEquals($0C, CellByte(C, C.TextCount() - 1));
 end;
 

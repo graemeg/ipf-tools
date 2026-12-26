@@ -16,6 +16,8 @@ type
     procedure TestSimpleListCompactUsesLineBreak;
     procedure TestParmlInSlLiParses;
     procedure TestXmpEncodesMonospaced;
+    procedure TestEndXmpWithAttributeErrors;
+    procedure TestXmpBlockTagCleanedUp;
     procedure TestHideEncodesKeyPhrase;
     procedure TestHideKeyPhraseConvertedToCodePage;
     procedure TestTopLevelSlEndsWithLineBreak;
@@ -139,6 +141,35 @@ begin
   AssertEquals($FF, CellByte(C, 5));
   AssertEquals(2, CellByte(C, 6));
   AssertEquals($0C, CellByte(C, 7));
+end;
+
+procedure TTestSlXmpHide.TestEndXmpWithAttributeErrors;
+var
+  D: TDocument;
+begin
+  // EXmp has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes instead of skipping them.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':xmp. code :exmp foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestSlXmpHide.TestXmpBlockTagCleanedUp;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // A block tag inside :xmp is a parseCleanup error, but the
+  // :xmp keeps scanning for :exmp and still ends monospaced.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':xmp. before :p. after :exmp.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  C := D.CellAt(0);
+  AssertEquals($0C, CellByte(C, C.TextCount() - 1));
 end;
 
 procedure TTestSlXmpHide.TestHideEncodesKeyPhrase;
