@@ -325,6 +325,7 @@ var
   Doc: TDocument;
   Reader: TStreamReader;
   Buf: TOutBuffer;
+  I: Int;
 begin
   Result := 1;
   if FInputFile = '' then
@@ -335,6 +336,7 @@ begin
       Doc := TDocument.Create();
       Doc.SetSearchable(FSearch);
       Doc.SetInfMode(FOutputType = INF);
+      Doc.SetWarningLevel(FWarningLevel);
       LoadLocalization(Doc);
       // Input files are stored in the locale codepage; decode to
       // Unicode before parsing, as IpfFile does in the C++.
@@ -349,7 +351,14 @@ begin
     Buf.SaveToFile(FOutputFile);
     if FXRef then
       WriteXRefLog(FOutputFile, Doc.Summary());
-    Result := 0;
+    // Errors were gated/formatted at record time (Compiler::
+    // printError); print them now and fail on fatal codes.
+    for I := 0 to Doc.ErrorCount() - 1 do
+      WriteLn(Doc.ErrorAt(I));
+    if Doc.HasFatalError() then
+      Result := 1
+    else
+      Result := 0;
   except
     on E: Exception do
       WriteLn('Fatal Error: ' + E.Message);

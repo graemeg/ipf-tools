@@ -21,7 +21,7 @@ interface
 uses
   SysUtils, Generics.Collections, Streams, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls, strings, gnames, extfiles, bitmap, xref;
+  controls, strings, gnames, extfiles, bitmap, xref, errors;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -32,6 +32,10 @@ type
     FNls: TNls;
     FPages: TList<TPage>;
     FErrors: TList<string>;
+    // Parallel to FErrors: Ord(TErrCode) for coded errors,
+    // -1 for legacy free-form RecordError messages.
+    FErrorCodes: TList<Int32>;
+    FWarningLevel: Int;
     FNameits: TDictionary<string, string>;
     FTitle: string;
     FHeaderCutOff: Int;
@@ -145,6 +149,12 @@ type
     function PageAt(AIndex: Int): TPage;
     function ErrorCount: Int;
     function ErrorAt(AIndex: Int): string;
+    // True when any recorded error is a fatal (ERR_LAST or lower)
+    // code; legacy free-form errors do not count as fatal.
+    function HasFatalError: Boolean;
+    // -w warning level (0..3); coded errors are gated on it.
+    procedure SetWarningLevel(AValue: Int);
+    function WarningLevel: Int;
     function Dict: TGlobalDictionary;
     function Title: string;
     function NlsTable: TNls;
@@ -164,6 +174,12 @@ type
     // IParseContext implementation.
     function NextToken: TToken;
     function SourceFileName: string;
+    // Records a coded error at AElement's source position,
+    // gated/formatted like Compiler::printError.
+    procedure RecordCodedError(ACode: TErrCode; AElement: TElement;
+      const AInfo: string);
+    procedure RecordCodedErrorAt(ACode: TErrCode; const AFile: string;
+      ALine: Int; ACol: Int; const AInfo: string);
     procedure AddXRefByRes(ARes: UInt16; const AFile: string; ALine: Int);
     procedure AddXRefByKey(const AKey: string; const AFile: string;
       ALine: Int);
@@ -220,6 +236,8 @@ begin
   FNls := TNls.Create();
   FPages := TList<TPage>.Create();
   FErrors := TList<string>.Create();
+  FErrorCodes := TList<Int32>.Create();
+  FWarningLevel := 3;
   FNameits := TDictionary<string, string>.Create();
   FTitle := '';
   FHeaderCutOff := 3;
@@ -354,8 +372,8 @@ begin
       else if EntityChar(Tok.Text, Ch) then
         FTitle := FTitle + Ch
       else
-        RecordError('Undefined entity ' + Tok.Text + ' at line ' +
-          IntToStr(Tok.Line));
+        RecordCodedErrorAt(ERR2_SYMBOL, FLexer.CurrentFileName(),
+          Tok.Line, Tok.Col, Tok.Text);
     end;
     // ttTagEnd (the '.' form) and plain whitespace are skipped.
     Tok := NextToken();
@@ -373,6 +391,7 @@ begin
   FLexer := TLexer.Create(TStringInput.Create(ASource));
   FPages.Clear();
   FErrors.Clear();
+  FErrorCodes.Clear();
   FNameits.Clear();
   FTitle := '';
   FCells.Clear();
@@ -401,11 +420,12 @@ begin
       if Tok.CmdId = cmdNameit then
         DefineNameit(Tok.Text)
       else if Tok.CmdId <> cmdComment then
-        RecordError('Command not allowed before :userdoc at line ' +
-          IntToStr(Tok.Line));
+        RecordCodedErrorAt(ERR1_CMDNOTDEF, FLexer.CurrentFileName(),
+          Tok.Line, Tok.Col, Tok.Text);
     end
     else if Tok.Kind <> ttWhitespace then
-      RecordError('Text before :userdoc at line ' + IntToStr(Tok.Line));
+      RecordCodedErrorAt(ERR1_HEADTEXT, FLexer.CurrentFileName(),
+        Tok.Line, Tok.Col, Tok.Text);
     Tok := NextToken();
   end;
   if Tok.Kind = ttEnd then
@@ -424,7 +444,8 @@ begin
       else if Tok.CmdId = cmdImbed then
         PushImbed(Tok.Text)
       else if Tok.CmdId <> cmdComment then
-        RecordError('Unknown command at line ' + IntToStr(Tok.Line));
+        RecordCodedErrorAt(ERR1_CMDNOTDEF, FLexer.CurrentFileName(),
+          Tok.Line, Tok.Col, Tok.Text);
       Tok := NextToken();
     end
     else if Tok.Kind = ttTag then
@@ -460,19 +481,20 @@ begin
           end;
         utBadTag:
           begin
-            RecordError('Undefined tag ' + Tok.Text + ' at line ' +
-              IntToStr(Tok.Line));
+            RecordCodedErrorAt(ERR1_TAGNOTDEF, FLexer.CurrentFileName(),
+              Tok.Line, Tok.Col, Tok.Text);
             Tok := SkipTagAttributes();
           end;
       else
-        RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-          IntToStr(Tok.Line));
+        RecordCodedErrorAt(ERR1_TAGNOTDEF, FLexer.CurrentFileName(),
+          Tok.Line, Tok.Col, Tok.Text);
         Tok := SkipTagAttributes();
       end;
     end
     else
     begin
-      RecordError('Text outside a page at line ' + IntToStr(Tok.Line));
+      RecordCodedErrorAt(ERR1_TAGCONTEXT, FLexer.CurrentFileName(),
+        Tok.Line, Tok.Col, Tok.Text);
       Tok := NextToken();
     end;
   end;
@@ -535,7 +557,8 @@ begin
   if FResRefs.TryGetValue(ARes, Ref) then
     Ref.AddXRef(TXRef.Create(AFile, ALine))
   else
-    RecordError('Cross-reference to undefined res ' + IntToStr(Int(ARes)));
+    RecordCodedErrorAt(ERR1_NORES, AFile, ALine, 0,
+      IntToStr(Int(ARes)));
 end;
 
 procedure TDocument.AddXRefByKey(const AKey: string; const AFile: string;
@@ -546,12 +569,60 @@ begin
   if FNameRefs.TryGetValue(AKey, Ref) then
     Ref.AddXRef(TXRef.Create(AFile, ALine))
   else
-    RecordError('Cross-reference to undefined id ' + AKey);
+    RecordCodedErrorAt(ERR1_NOID, AFile, ALine, 0, AKey);
 end;
 
 procedure TDocument.RecordError(const AMessage: string);
 begin
   FErrors.Add(AMessage);
+  FErrorCodes.Add(-1);
+end;
+
+procedure TDocument.RecordCodedErrorAt(ACode: TErrCode;
+  const AFile: string; ALine: Int; ACol: Int; const AInfo: string);
+var
+  Formatted: string;
+begin
+  Formatted := FormatError(ACode, AFile, ALine, ACol, FWarningLevel, AInfo);
+  if Formatted <> '' then
+  begin
+    FErrors.Add(Formatted);
+    FErrorCodes.Add(Ord(ACode));
+  end;
+end;
+
+procedure TDocument.RecordCodedError(ACode: TErrCode; AElement: TElement;
+  const AInfo: string);
+begin
+  if AElement = nil then
+    RecordCodedErrorAt(ACode, '', 0, 0, AInfo)
+  else
+    RecordCodedErrorAt(ACode, AElement.SourceFile(), AElement.Line(),
+      AElement.Col(), AInfo);
+end;
+
+procedure TDocument.SetWarningLevel(AValue: Int);
+begin
+  FWarningLevel := AValue;
+end;
+
+function TDocument.WarningLevel: Int;
+begin
+  Result := FWarningLevel;
+end;
+
+function TDocument.HasFatalError: Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to FErrorCodes.Count - 1 do
+    if (FErrorCodes.Items[I] >= 0) and
+       (FErrorCodes.Items[I] <= Ord(ERR_LAST)) then
+    begin
+      Result := True;
+      Exit;
+    end;
 end;
 
 procedure TDocument.AddToDict(const AText: string);
@@ -784,8 +855,8 @@ begin
       end;
     end;
     if not Found then
-      RecordError('Cannot open bitmap ' + FBitmapNames.Items[I] +
-        ': ' + LastError);
+      RecordCodedErrorAt(ERR_OPENIMG, FBitmapNames.Items[I], 0, 0,
+        LastError);
   end;
   FBitmapBlob := Buf.ToString();
 end;
@@ -819,7 +890,7 @@ begin
         LastError := E.Message;
     end;
   end;
-  RecordError('Cannot open imbedded file ' + AFileName + ': ' + LastError);
+  RecordCodedErrorAt(ERR_OPEN, AFileName, 0, 0, LastError);
 end;
 
 procedure TDocument.PushExpansion(const AExpansion: string);
@@ -834,8 +905,7 @@ begin
       FNls.Converter()));
   except
     on E: Exception do
-      RecordError('Cannot open link file ' + AFileName + ': ' +
-        E.Message);
+      RecordCodedErrorAt(ERR_OPEN, AFileName, 0, 0, E.Message);
   end;
 end;
 
@@ -951,7 +1021,7 @@ end;
 procedure TDocument.RegisterIndexId(const AKey: string; AItem: TElement);
 begin
   if FIndexById.ContainsKey(AKey) then
-    RecordError('Duplicate index id ' + AKey)
+    RecordCodedError(ERR3_DUPID, AItem, AKey)
   else
     FIndexById.Items[AKey] := TI1(AItem);
 end;
@@ -963,7 +1033,7 @@ var
 begin
   if FSynonyms.ContainsKey(AKey) then
   begin
-    RecordError('Duplicate synonym root ' + AKey);
+    RecordCodedErrorAt(ERR3_DUPSYN, '', 0, 0, AKey);
     Exit;
   end;
   Syn := TSynonym.Create();
@@ -981,11 +1051,11 @@ begin
   // refid errors and the entry is never attached (no fallback to
   // the preceding :i1).
   if AItem.RefId() = '' then
-    RecordError('Missing :i2 refid')
+    RecordCodedError(ERR1_NOREFID, AItem, '')
   else if FIndexById.TryGetValue(AItem.RefId(), Target) then
     Target.AddSecondary(AItem.Item())
   else
-    RecordError('Unknown :i2 refid ' + AItem.RefId());
+    RecordCodedError(ERR1_NOID, AItem, AItem.RefId());
 end;
 
 function TDocument.AddFont(const AFaceName: string; AHeight, AWidth,
@@ -993,7 +1063,7 @@ function TDocument.AddFont(const AFaceName: string; AHeight, AWidth,
 begin
   if not FFonts.Add(AFaceName, AHeight, AWidth, ACodePage, Result) then
   begin
-    RecordError('Too many fonts');
+    RecordCodedErrorAt(ERR2_FONTS, '', 0, 0, AFaceName);
     Result := 0;
   end;
 end;
@@ -1030,7 +1100,7 @@ begin
   if AKey = '' then
     Exit;
   if FNameMap.ContainsKey(AKey) then
-    RecordError('Duplicate id/name ' + AKey)
+    RecordCodedError(ERR3_DUPID, AElement, AKey)
   else
   begin
     FNameMap.Items[AKey] := APageIndex;
@@ -1064,7 +1134,7 @@ begin
     begin
       Grp := FControls.GetGroupById(Hn.CtrlRefId());
       if Grp = nil then
-        RecordError('No control group with id ' + Hn.CtrlRefId())
+        RecordCodedError(ERR3_NOBUTTON, Hn, Hn.CtrlRefId())
       else
         // TControls.AddGroup assigns 1-based indexes (unlike the
         // C++ ControlGroup, whose index() is 0-based and is
@@ -1075,7 +1145,7 @@ begin
     if Hn.Res() <> 0 then
     begin
       if FResMap.ContainsKey(Hn.Res()) then
-        RecordError('Duplicate res ' + IntToStr(Int(Hn.Res())))
+        RecordCodedError(ERR3_DUPRES, Hn, IntToStr(Int(Hn.Res())))
       else
       begin
         FResMap.Items[Hn.Res()] := APageIndex;
@@ -1089,9 +1159,9 @@ begin
     if Hn.IsGlobal() and not FIsInf then
     begin
       if (Hn.Id() <> '') and not FGNames.Add(Hn.Id(), APageIndex) then
-        RecordError('Duplicate global id ' + Hn.Id());
+        RecordCodedError(ERR3_DUPID, Hn, Hn.Id());
       if (Hn.Name() <> '') and not FGNames.Add(Hn.Name(), APageIndex) then
-        RecordError('Duplicate global name ' + Hn.Name());
+        RecordCodedError(ERR3_DUPID, Hn, Hn.Name());
     end;
   end
   else if APage.Head is TFn then
@@ -1147,8 +1217,8 @@ begin
     FCells.Items[J].Build();
     // ERR1_LARGEPAGE per overflow boundary recorded by the cell.
     for K := 1 to FCells.Items[J].OverflowCount() do
-      RecordError('Cell text too long (page too large) for cell ' +
-        IntToStr(FCells.Items[J].Index()));
+      RecordCodedErrorAt(ERR1_LARGEPAGE, '', 0, 0,
+        'cell ' + IntToStr(FCells.Items[J].Index()));
   end;
   // Split links encoded during cell build may have marked their
   // enclosing heading as a parent; reflect that in the page TOC
@@ -1359,7 +1429,7 @@ begin
       if FSynonyms.TryGetValue(Roots.Items[K], Syn) then
         FIndexList.Items[I].Item().AddSynonym(Syn.Location())
       else
-        RecordError('Unknown synonym root ' + Roots.Items[K]);
+        RecordCodedErrorAt(ERR3_NOSYN, '', 0, 0, Roots.Items[K]);
     end;
     FIndexList.Items[I].Item().SetConverter(FNls.Converter());
     FHeader.IndexSize := FHeader.IndexSize +

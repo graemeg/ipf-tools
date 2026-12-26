@@ -23,7 +23,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, lexer, lexertags, gdict, cell, nls,
-  util, outbuffer, index, controls, strings, codepage;
+  util, outbuffer, index, controls, strings, codepage, errors;
 
 type
   TPage = class;
@@ -36,6 +36,12 @@ type
     // captured on elements for the -x cross-reference listing.
     function SourceFileName: string;
     procedure RecordError(const AMessage: string);
+    // Records a coded error (errors.pas) at AElement's position.
+    procedure RecordCodedError(ACode: TErrCode; AElement: TElement;
+      const AInfo: string);
+    // Records a coded error at an explicit source position.
+    procedure RecordCodedErrorAt(ACode: TErrCode; const AFile: string;
+      ALine: Int; ACol: Int; const AInfo: string);
     // Intern a word in the global dictionary (no-op on duplicates).
     procedure AddToDict(const AText: string);
     // Look up a .nameit expansion by entity key, e.g. '&FOO.'.
@@ -136,6 +142,7 @@ type
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int);
     function Line: Int;
+    function Col: Int;
     function SourceFile: string;
     function ChildCount: Int;
     function ChildAt(AIndex: Int): TElement;
@@ -1204,6 +1211,11 @@ begin
   Result := FLine;
 end;
 
+function TElement.Col: Int;
+begin
+  Result := FCol;
+end;
+
 function TElement.SourceFile: string;
 begin
   Result := FSourceFile;
@@ -1272,19 +1284,19 @@ begin
   while Tok.Kind <> ttTagEnd do
   begin
     if Tok.Kind = ttAttribute then
-      FContext.RecordError('Attribute not defined at line ' +
-        IntToStr(Tok.Line))
+      FContext.RecordCodedErrorAt(ERR1_NOATTR, FContext.SourceFileName(),
+        Tok.Line, Tok.Col, Tok.Text)
     else if Tok.Kind = ttFlag then
-      FContext.RecordError('Flag not defined at line ' +
-        IntToStr(Tok.Line))
+      FContext.RecordCodedErrorAt(ERR1_NOATTR, FContext.SourceFileName(),
+        Tok.Line, Tok.Col, Tok.Text)
     else if Tok.Kind = ttErrorTag then
       raise Exception.Create('Syntax error in tag at line ' +
         IntToStr(Tok.Line))
     else if Tok.Kind = ttEnd then
       raise Exception.Create('Unexpected end of input in tag')
     else
-      FContext.RecordError('Tag syntax error at line ' +
-        IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
     Tok := FContext.NextToken();
   end;
   Result := FContext.NextToken();
@@ -1311,11 +1323,11 @@ end;
 procedure TTag.ParseCleanup(var ATok: TToken);
 begin
   if ATok.TagId = utBadTag then
-    FContext.RecordError('Undefined tag ' + ATok.Text +
-      ' at line ' + IntToStr(ATok.Line))
+    FContext.RecordCodedErrorAt(ERR1_TAGNOTDEF, FContext.SourceFileName(),
+      ATok.Line, ATok.Col, ATok.Text)
   else
-    FContext.RecordError('Tag ' + ATok.Text +
-      ' not allowed in this context at line ' + IntToStr(ATok.Line));
+    FContext.RecordCodedErrorAt(ERR1_TAGCONTEXT,
+      FContext.SourceFileName(), ATok.Line, ATok.Col, ATok.Text);
   while ATok.Kind <> ttTagEnd do
   begin
     if ATok.Kind = ttErrorTag then
@@ -2004,8 +2016,7 @@ begin
         else
           FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line));
         if DX and (FXPosType = 4) and (FWidthType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'vpy' then
       begin
@@ -2036,8 +2047,7 @@ begin
         else
           FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line));
         if DY and (FYPosType = 4) and (FHeightType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'vpcx' then
       begin
@@ -2054,8 +2064,7 @@ begin
         else
           FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line));
         if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'vpcy' then
       begin
@@ -2072,8 +2081,7 @@ begin
         else
           FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line));
         if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'x' then
       begin
@@ -2249,14 +2257,14 @@ var
 begin
   if (FRes = 0) and (FRefId = '') then
   begin
-    FContext.RecordError('Link without refid or res');
+    FContext.RecordCodedError(ERR1_NOREFID, Self, '');
     Exit;
   end;
   if FDatabase <> '' then
   begin
     if FRefId = '' then
     begin
-      FContext.RecordError('External link without refid');
+      FContext.RecordCodedError(ERR1_NOREFID, Self, '');
       Exit;
     end;
     // Link::doTopic external branch: ESC, size, type (0x1F text /
@@ -2294,7 +2302,11 @@ begin
     TocIndex := FContext.TocIndexByRes(FRes);
   if TocIndex < 0 then
   begin
-    FContext.RecordError('Link target not found');
+    if FRefId <> '' then
+      FContext.RecordCodedError(ERR1_NOID, Self, FRefId)
+    else
+      FContext.RecordCodedError(ERR1_NORES, Self,
+        IntToStr(Int(FRes)));
     Exit;
   end;
   // Link::doTopic records the -x cross-reference (internal only).
@@ -2382,7 +2394,7 @@ var
 begin
   if (FRes = 0) and (FRefId = '') then
   begin
-    FContext.RecordError('Link without refid or res');
+    FContext.RecordCodedError(ERR1_NOREFID, Self, '');
     Exit;
   end;
   if FRefId <> '' then
@@ -2391,7 +2403,11 @@ begin
     TocIndex := FContext.TocIndexByRes(FRes);
   if TocIndex < 0 then
   begin
-    FContext.RecordError('Link target not found');
+    if FRefId <> '' then
+      FContext.RecordCodedError(ERR1_NOID, Self, FRefId)
+    else
+      FContext.RecordCodedError(ERR1_NORES, Self,
+        IntToStr(Int(FRes)));
     Exit;
   end;
   // Link::doFootnote records the -x cross-reference too.
@@ -2903,8 +2919,7 @@ begin
         else
           FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line));
         if DX and (FXPosType = 4) and (FWidthType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'y' then
       begin
@@ -2935,8 +2950,7 @@ begin
         else
           FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line));
         if DY and (FYPosType = 4) and (FHeightType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'width' then
       begin
@@ -2953,8 +2967,7 @@ begin
         else
           FContext.RecordError('Bad width value at line ' + IntToStr(Tok.Line));
         if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'height' then
       begin
@@ -2971,8 +2984,7 @@ begin
         else
           FContext.RecordError('Bad height value at line ' + IntToStr(Tok.Line));
         if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'group' then
       begin
@@ -5981,7 +5993,7 @@ begin
 end;
 
 procedure ResolveIndexToc(AContext: IParseContext; ARes: UInt16;
-  const AId: string; AItem: TIndexItem);
+  const AId: string; AItem: TIndexItem; AElement: TElement);
 var
   Toc: Int;
 begin
@@ -5992,7 +6004,12 @@ begin
   else
     Exit;
   if Toc < 0 then
-    AContext.RecordError('Index target not found')
+  begin
+    if ARes <> 0 then
+      AContext.RecordCodedError(ERR1_NORES, AElement, IntToStr(Int(ARes)))
+    else
+      AContext.RecordCodedError(ERR1_NOID, AElement, AId);
+  end
   else
     AItem.SetToc(UInt16(Toc));
 end;
@@ -6101,11 +6118,11 @@ begin
   end;
   Tok := ReadIndexLine(FContext, FContext.NextToken(), Text);
   if Text = '' then
-    FContext.RecordError('Empty :i1 text at line ' + IntToStr(FLine))
+    FContext.RecordCodedError(ERR2_INOTEXT, Self, '')
   else if CharCount(Text) > 255 then
     // I1::parse: ERR2_TEXTTOOLONG when text.size() > 255
     // (wstring length, i.e. codepoints, not UTF-8 bytes).
-    FContext.RecordError(':i1 text too long at line ' + IntToStr(FLine));
+    FContext.RecordCodedError(ERR2_TEXTTOOLONG, Self, '');
   FItem.SetText(Text);
   Result := Tok;
 end;
@@ -6117,7 +6134,7 @@ end;
 
 procedure TI1.BuildIndex;
 begin
-  ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+  ResolveIndexToc(FContext, FParentRes, FParentId, FItem, Self);
   RecordParentXRef(FContext, Self, FParentRes, FParentId);
 end;
 
@@ -6232,7 +6249,7 @@ end;
 
 procedure TI2.ResolveToc;
 begin
-  ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+  ResolveIndexToc(FContext, FParentRes, FParentId, FItem, Self);
   RecordParentXRef(FContext, Self, FParentRes, FParentId);
 end;
 
@@ -6302,7 +6319,7 @@ end;
 
 procedure TICmd.BuildIndex;
 begin
-  ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+  ResolveIndexToc(FContext, FParentRes, FParentId, FItem, Self);
   RecordParentXRef(FContext, Self, FParentRes, FParentId);
 end;
 
@@ -6569,8 +6586,7 @@ begin
         else
           FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line));
         if DX and (FXPosType = 4) and (FWidthType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'vpy' then
       begin
@@ -6601,8 +6617,7 @@ begin
         else
           FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line));
         if DY and (FYPosType = 4) and (FHeightType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'vpcx' then
       begin
@@ -6619,8 +6634,7 @@ begin
         else
           FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line));
         if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'vpcy' then
       begin
@@ -6637,8 +6651,7 @@ begin
         else
           FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line));
         if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
-          FContext.RecordError('Mixed position units at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else
         FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
