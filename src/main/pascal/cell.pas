@@ -43,6 +43,9 @@ type
     FMaxDictSize: Int;
     FIndex: Int;
     FConverter: TCodePage;
+    // Element boundaries at which the text exceeded the 64000-byte
+    // cap during Build (Cell::textFull checks in C++).
+    FOverflowCount: Int;
   public
     constructor Create(AMaxDictSize: Int);
     // Installs the output code page (OutFile::wtomb_string in C++);
@@ -60,6 +63,8 @@ type
     procedure Reserve(ACount: Int);
     function Empty: Boolean;
     function TextFull: Boolean;
+    // How many element boundaries during Build found the cell full.
+    function OverflowCount: Int;
     function TextCount: Int;
     property EncodedText: string read FData;
     // Sorted insert of a global dictionary index; duplicates ignored.
@@ -239,12 +244,23 @@ begin
   FElements.Add(AElement);
 end;
 
+function TCell.OverflowCount: Int;
+begin
+  Result := FOverflowCount;
+end;
+
 procedure TCell.Build;
 var
   I: Int;
 begin
   for I := 0 to FElements.Count - 1 do
+  begin
     FElements.Items[I].BuildText(Self);
+    // As in the C++ elements' buildText, a cell past the 64000-byte
+    // cap reports ERR1_LARGEPAGE at each element boundary.
+    if TextFull() then
+      Inc(FOverflowCount);
+  end;
   EnsureNonEmpty();
 end;
 

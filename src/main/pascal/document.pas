@@ -1043,6 +1043,7 @@ procedure TDocument.Build;
 var
   I: Int;
   J: Int;
+  K: Int;
   Hn: THn;
 begin
   FCells.Clear();
@@ -1077,7 +1078,13 @@ begin
   for I := 0 to FPages.Count - 1 do
     FPages.Items[I].BuildLocalDictionary();
   for J := 0 to FCells.Count - 1 do
+  begin
     FCells.Items[J].Build();
+    // ERR1_LARGEPAGE per overflow boundary recorded by the cell.
+    for K := 1 to FCells.Items[J].OverflowCount() do
+      RecordError('Cell text too long (page too large) for cell ' +
+        IntToStr(FCells.Items[J].Index()));
+  end;
   // Split links encoded during cell build may have marked their
   // enclosing heading as a parent; reflect that in the page TOC
   // (extended bit + isParent etoc flag + child list).

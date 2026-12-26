@@ -33,6 +33,7 @@ type
     procedure TestWriteTruncatesLongPageTitle;
     procedure TestWriteTitleAtTocLimitFits;
     procedure TestWriteTocSizeUsesEncodedTitleLength;
+    procedure TestOversizedCellRecordsLargePageError;
   end;
 
 implementation
@@ -514,6 +515,22 @@ begin
   finally
     Buf.Free();
   end;
+end;
+
+procedure TTestBuildWrite.TestOversizedCellRecordsLargePageError;
+var
+  D: TDocument;
+  Source: string;
+  I: Int;
+begin
+  // Each .br adds one byte; 65000 breaks push the cell past the
+  // 64000-byte textFull() cap (Cell::textFull / ERR1_LARGEPAGE).
+  Source := ':userdoc.' + #10 + ':h1. Heading' + #10 + ':p. Start' + #10;
+  for I := 1 to 65000 do
+    Source := Source + '.br' + #10;
+  Source := Source + ':euserdoc.' + #10;
+  D := ParseBuilt(Source);
+  AssertTrue(D.ErrorCount() >= 1);
 end;
 
 end.
