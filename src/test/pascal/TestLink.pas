@@ -31,6 +31,8 @@ type
     procedure TestSplitWritesChildPagesTable;
     procedure TestNoSplitWritesNoChildPages;
     procedure TestChildPagesWrittenBeforeFts;
+    procedure TestRefidInternedInHlp;
+    procedure TestRefidNotInternedInInf;
   end;
 
 implementation
@@ -360,6 +362,36 @@ begin
     ':p. Go :link res=10 vpcx=center. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestRefidInternedInHlp;
+var
+  D: TDocument;
+begin
+  // Link::parseAttributes interns refid= via addTextToGD for HLP,
+  // even when no heading carries the id (resolution then errors,
+  // but the word is already in the dictionary).
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Target' + #10 +
+    ':h1 res=2. Source' + #10 +
+    ':p. See :link refid=LINKREF. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.Dict().FindWord('LINKREF') <> nil);
+end;
+
+procedure TTestLink.TestRefidNotInternedInInf;
+var
+  D: TDocument;
+begin
+  D := TDocument.Create();
+  D.SetInfMode(True);
+  D.ParseString(':userdoc.' + #10 +
+    ':h1. Target' + #10 +
+    ':h1. Source' + #10 +
+    ':p. See :link refid=LINKREF. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  D.Build();
+  AssertTrue(D.Dict().FindWord('LINKREF') = nil);
 end;
 
 end.

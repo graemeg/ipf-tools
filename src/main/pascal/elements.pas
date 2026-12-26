@@ -1919,7 +1919,12 @@ begin
             IntToStr(Tok.Line));
       end
       else if Key = 'refid' then
-        FRefId := StrUpper(Value)
+      begin
+        FRefId := StrUpper(Value);
+        // Link::parseAttributes interns refid= for HLP files only.
+        if not FContext.IsInf() then
+          FContext.AddToDict(FRefId);
+      end
       else if Key = 'res' then
       begin
         if ParseUInt(Value, Number) then
