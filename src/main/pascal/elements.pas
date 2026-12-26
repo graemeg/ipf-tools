@@ -42,6 +42,10 @@ type
     procedure PushExpansion(const AExpansion: string);
     // Resolve an entity key via the NLS table; False when unknown.
     function EntityChar(const AKey: string; var AChar: string): Boolean;
+    // True when compiling an INF-style file (the -i switch):
+    // heading/footnote ids and names are not interned into the
+    // global dictionary and global indexes are not recorded.
+    function IsInf: Boolean;
     // Deepest heading level that starts a new page (default 3).
     function HeaderCutOff: Int;
     // Sets the heading cut-off (Hn toc= attribute, Document::
@@ -2816,12 +2820,15 @@ begin
       else if Key = 'id' then
       begin
         FId := StrUpper(Value);
-        FContext.AddToDict(FId);
+        // Hn::parseAttributes only interns ids for HLP files.
+        if not FContext.IsInf() then
+          FContext.AddToDict(FId);
       end
       else if Key = 'name' then
       begin
         FName := StrUpper(Value);
-        FContext.AddToDict(FName);
+        if not FContext.IsInf() then
+          FContext.AddToDict(FName);
       end
       else if Key = 'tutorial' then
       begin
@@ -3348,7 +3355,9 @@ begin
       if Key = 'id' then
       begin
         FId := StrUpper(Value);
-        FContext.AddToDict(FId);
+        // Fn::parseAttributes only interns ids for HLP files.
+        if not FContext.IsInf() then
+          FContext.AddToDict(FId);
       end
       else
         FContext.RecordError('Attribute ' + Key + ' not yet supported at line ' +
@@ -5993,7 +6002,12 @@ begin
     else if Tok.Kind = ttFlag then
     begin
       if Tok.Text = 'global' then
-        FItem.SetGlobal()
+      begin
+        // I1/I2::parseAttributes set global only for HLP files;
+        // in INF mode the flag is silently ignored.
+        if not FContext.IsInf() then
+          FItem.SetGlobal();
+      end
       else
         FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
           IntToStr(Tok.Line));
@@ -6099,7 +6113,12 @@ begin
     else if Tok.Kind = ttFlag then
     begin
       if Tok.Text = 'global' then
-        FItem.SetGlobal()
+      begin
+        // I1/I2::parseAttributes set global only for HLP files;
+        // in INF mode the flag is silently ignored.
+        if not FContext.IsInf() then
+          FItem.SetGlobal();
+      end
       else
         FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
           IntToStr(Tok.Line));

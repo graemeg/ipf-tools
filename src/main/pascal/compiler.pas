@@ -4,8 +4,8 @@
 
   Command-line front end, mirroring compiler.cpp / main.cpp: option
   parsing, default output naming, and the parse/build/write pipeline.
-  INF output generation and full-text search are not produced by this
-  subset; the flags are accepted so scripts using them keep working.
+  The -i (INF) switch is propagated to the document via
+  SetInfMode before parsing; -s disables full-text search.
 }
 
 unit compiler;
@@ -280,6 +280,7 @@ begin
     try
       Doc := TDocument.Create();
       Doc.SetSearchable(FSearch);
+      Doc.SetInfMode(FOutputType = INF);
       LoadLocalization(Doc);
       // Input files are stored in the locale codepage; decode to
       // Unicode before parsing, as IpfFile does in the C++.

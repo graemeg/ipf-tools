@@ -71,6 +71,9 @@ type
     // original; -s turns it off).
     FSearchable: Boolean;
     FBigFts: Boolean;
+    // INF-style output (the -i switch): header flag 0x01, no name
+    // map, and ids/names are not interned (Document::isInf).
+    FIsInf: Boolean;
     // Total size written by WriteChildWindows (child-pages table).
     FChildPagesSize: UInt32;
     procedure RebuildSearchPaths(AList: TList<string>;
@@ -124,6 +127,11 @@ type
     procedure Write(AOut: TOutBuffer);
     // Enables/disables full-text-search table generation.
     procedure SetSearchable(AValue: Boolean);
+    // Selects INF-style output (header flag 0x01, no name map);
+    // set from the -i switch before parsing.
+    procedure SetInfMode(AValue: Boolean);
+    // True when compiling an INF-style file.
+    function IsInf: Boolean;
     function PageCount: Int;
     function PageAt(AIndex: Int): TPage;
     function ErrorCount: Int;
@@ -203,6 +211,7 @@ begin
   FHeaderCutOff := 3;
   FSearchable := True;
   FBigFts := False;
+  FIsInf := False;
   FHeader := TIpfHeader.Create();
   FExtHeader := TIpfExtHeader.Create();
   FCells := TList<TCell>.Create();
@@ -636,6 +645,20 @@ begin
   FSearchable := AValue;
 end;
 
+procedure TDocument.SetInfMode(AValue: Boolean);
+begin
+  FIsInf := AValue;
+  if AValue then
+    FHeader.Flags := FlagInf
+  else
+    FHeader.Flags := FlagHlp;
+end;
+
+function TDocument.IsInf: Boolean;
+begin
+  Result := FIsInf;
+end;
+
 function TDocument.HpnPeek: Int;
 begin
   if FLevelStack.Count = 0 then
@@ -994,7 +1017,8 @@ begin
     end;
     RegisterNameOrId(Hn.Id(), APageIndex);
     RegisterNameOrId(Hn.Name(), APageIndex);
-    if Hn.IsGlobal() then
+    // Hn::buildTOC registers global ids/names only for HLP files.
+    if Hn.IsGlobal() and not FIsInf then
     begin
       if (Hn.Id() <> '') and not FGNames.Add(Hn.Id(), APageIndex) then
         RecordError('Duplicate global id ' + Hn.Id());
@@ -1110,7 +1134,8 @@ var
   Temp: string;
 begin
   Result := 0;
-  if FNameMap.Count = 0 then
+  // Document::writeNameMap skips the name map entirely for INF.
+  if FIsInf or (FNameMap.Count = 0) then
     Exit;
   Keys := TList<string>.Create();
   for I := 0 to FNameMap.Count - 1 do
@@ -1348,7 +1373,11 @@ begin
   FHeader.WriteTo(AOut);
   FHeader.PanelCount := UInt16(FResMap.Count);
   FHeader.PanelOffset := WriteResMap(AOut);
-  FHeader.NameCount := UInt16(FNameMap.Count);
+  // Document::write: INF files carry no name map.
+  if FIsInf then
+    FHeader.NameCount := 0
+  else
+    FHeader.NameCount := UInt16(FNameMap.Count);
   FHeader.NameOffset := WriteNameMap(AOut);
   FExtHeader.GNameOffset := FGNames.Write(AOut, FDict);
   FExtHeader.GNameCount := UInt16(FGNames.Count());
