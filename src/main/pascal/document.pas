@@ -145,6 +145,7 @@ type
     // Number of index entries (primaries + secondaries) / :icmds.
     function IndexCount: Int;
     function IcmdCount: Int;
+    function SynonymCount: Int;
     function GNameCount: Int;
     function ButtonCount: Int;
     function GroupCount: Int;
@@ -865,6 +866,11 @@ begin
   Result := FIcmdList.Count;
 end;
 
+function TDocument.SynonymCount: Int;
+begin
+  Result := FSynonyms.Count;
+end;
+
 function TDocument.GNameCount: Int;
 begin
   Result := FGNames.Count();
@@ -929,17 +935,15 @@ var
   Target: TI1;
 begin
   AItem.ResolveToc();
-  if AItem.RefId() <> '' then
-  begin
-    if FIndexById.TryGetValue(AItem.RefId(), Target) then
-      Target.AddSecondary(AItem.Item())
-    else
-      RecordError('Unknown :i2 refid ' + AItem.RefId());
-  end
-  else if FIndexList.Count > 0 then
-    FIndexList.Items[FIndexList.Count - 1].AddSecondary(AItem.Item())
+  // As in I2::buildIndex, refid= is mandatory: an empty or unknown
+  // refid errors and the entry is never attached (no fallback to
+  // the preceding :i1).
+  if AItem.RefId() = '' then
+    RecordError('Missing :i2 refid')
+  else if FIndexById.TryGetValue(AItem.RefId(), Target) then
+    Target.AddSecondary(AItem.Item())
   else
-    RecordError(':i2 without preceding :i1');
+    RecordError('Unknown :i2 refid ' + AItem.RefId());
 end;
 
 function TDocument.AddFont(const AFaceName: string; AHeight, AWidth,

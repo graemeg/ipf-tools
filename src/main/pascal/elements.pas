@@ -5888,6 +5888,16 @@ begin
 end;
 
 
+// Number of Unicode codepoints in S (C++ wstring length).
+function CharCount(const S: string): Int;
+var
+  C: Int32;
+begin
+  Result := 0;
+  for C in S do
+    Inc(Result);
+end;
+
 // Reads the single-line text of an index tag (:i1/:i2/:icmd),
 // mirroring the parse loops in i1.cpp/i2.cpp/icmd.cpp: words and
 // punctuation are kept, entities expanded, and a newline in the
@@ -5976,7 +5986,6 @@ var
   Tok: TToken;
   Key: string;
   Value: string;
-  Part: string;
   Start: Int;
   Sep: Int;
 begin
@@ -5990,22 +5999,25 @@ begin
         FContext.RegisterIndexId(Value, Self)
       else if Key = 'roots' then
       begin
-        // Space-separated list of :isyn roots.
+        // Space-separated list of :isyn roots. As in I1::parseAttributes,
+        // every segment is pushed, including empties from double or
+        // trailing spaces (and a single empty segment for roots='').
         Start := 0;
-        while Start < Length(Value) do
+        Sep := Pos(' ', Value);
+        while Start >= 0 do
         begin
-          Sep := Pos(' ', Copy(Value, Start, Length(Value) - Start));
           if Sep < 0 then
           begin
             FSynRoots.Add(Copy(Value, Start, Length(Value) - Start));
-            Start := Length(Value);
+            Start := -1;
           end
           else
           begin
-            Part := Copy(Value, Start, Sep);
-            if Part <> '' then
-              FSynRoots.Add(Part);
-            Start := Start + Sep + 1;
+            FSynRoots.Add(Copy(Value, Start, Sep - Start));
+            Start := Sep + 1;
+            Sep := Pos(' ', Copy(Value, Start, Length(Value) - Start));
+            if Sep >= 0 then
+              Sep := Sep + Start;
           end;
         end;
       end
@@ -6043,7 +6055,11 @@ begin
   end;
   Tok := ReadIndexLine(FContext, FContext.NextToken(), Text);
   if Text = '' then
-    FContext.RecordError('Empty :i1 text at line ' + IntToStr(FLine));
+    FContext.RecordError('Empty :i1 text at line ' + IntToStr(FLine))
+  else if CharCount(Text) > 255 then
+    // I1::parse: ERR2_TEXTTOOLONG when text.size() > 255
+    // (wstring length, i.e. codepoints, not UTF-8 bytes).
+    FContext.RecordError(':i1 text too long at line ' + IntToStr(FLine));
   FItem.SetText(Text);
   Result := Tok;
 end;
@@ -6152,6 +6168,9 @@ begin
       Tok := FContext.NextToken();
     end;
   end;
+  // I2::parseAttributes: ERR1_NOREFID when refid= is absent.
+  if FRefId = '' then
+    FContext.RecordError('Missing :i2 refid at line ' + IntToStr(FLine));
   Tok := ReadIndexLine(FContext, FContext.NextToken(), Text);
   if Text = '' then
     FContext.RecordError('Empty :i2 text at line ' + IntToStr(FLine));
@@ -6197,8 +6216,32 @@ begin
 end;
 
 function TICmd.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
 begin
-  Result := ReadIndexLine(FContext, SkipAttributes(), Text);
+  // As in ICmd::parse: :icmd takes no attributes or flags; both
+  // report ERR1_ATTRNOTDEF instead of being skipped silently.
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if (Tok.Kind = ttAttribute) or (Tok.Kind = ttFlag) then
+    begin
+      FContext.RecordError('Attribute or flag not defined for :icmd at ' +
+        'line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+    begin
+      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      Tok := FContext.NextToken();
+    end;
+  end;
+  Result := ReadIndexLine(FContext, FContext.NextToken(), Text);
   if Text = '' then
     FContext.RecordError('Empty :icmd text at line ' + IntToStr(FLine));
   FItem.SetText(Text);
@@ -6284,8 +6327,9 @@ begin
     else
       Break;
   end;
-  if FRoot <> '' then
-    FContext.AddSynonym(FRoot, FWords);
+  // ISyn::parse calls addSynonym unconditionally, even with an
+  // empty root key.
+  FContext.AddSynonym(FRoot, FWords);
   Result := Tok;
 end;
 

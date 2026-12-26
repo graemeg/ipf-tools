@@ -3,7 +3,8 @@ unit TestIndex;
 interface
 
 uses
-  SysUtils, blaise.testing, document, elements, cell, outbuffer;
+  SysUtils, Generics.Collections, blaise.testing, document, elements,
+  cell, outbuffer;
 
 type
   TTestIndex = class(TTestCase)
@@ -17,6 +18,15 @@ type
     procedure TestIndexWritesConvertedText;
     procedure TestIcmdWritesSection;
     procedure TestIsynRootAddsSynonymOffset;
+    procedure TestI1Text255Ok;
+    procedure TestI1Text256Errors;
+    procedure TestI2MissingRefidErrors;
+    procedure TestI2UnknownRefidErrors;
+    procedure TestI1RootsKeepEmptySegments;
+    procedure TestI1EmptyRootsIsOneSegment;
+    procedure TestIcmdAttributeErrors;
+    procedure TestIcmdFlagErrors;
+    procedure TestIsynWithoutRootRegisters;
   end;
 
 implementation
@@ -55,8 +65,8 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1. Heading' + #10 +
-    ':i1. Apple' + #10 +
-    ':i2. Fruit' + #10 +
+    ':i1 id=MAIN. Apple' + #10 +
+    ':i2 refid=MAIN. Fruit' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(2, D.IndexCount());
@@ -175,6 +185,150 @@ begin
   finally
     OutBuf.Free();
   end;
+end;
+
+procedure TTestIndex.TestI1Text255Ok;
+var
+  D: TDocument;
+  Text: string;
+  I: Int;
+begin
+  Text := '';
+  for I := 1 to 255 do
+    Text := Text + 'A';
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':i1. ' + Text + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestIndex.TestI1Text256Errors;
+var
+  D: TDocument;
+  Text: string;
+  I: Int;
+begin
+  Text := '';
+  for I := 1 to 256 do
+    Text := Text + 'A';
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':i1. ' + Text + #10 +
+    ':euserdoc.' + #10);
+  // C++ I1::parse: ERR2_TEXTTOOLONG when text.size() > 255.
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestIndex.TestI2MissingRefidErrors;
+var
+  D: TDocument;
+  OutBuf: TOutBuffer;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=5. Heading' + #10 +
+    ':i1. Apple' + #10 +
+    ':i2. Fruit' + #10 +
+    ':euserdoc.' + #10);
+  // C++ I2::parseAttributes: ERR1_NOREFID; buildIndex then fails
+  // to resolve an empty refid, so the entry is never attached.
+  AssertTrue(D.ErrorCount() >= 1);
+  AssertEquals(1, D.IndexCount());
+  OutBuf := TOutBuffer.Create();
+  try
+    D.Write(OutBuf);
+    // Only the 5-byte primary 'Apple' entry is written.
+    AssertEquals(10, D.Header().IndexSize);
+  finally
+    OutBuf.Free();
+  end;
+end;
+
+procedure TTestIndex.TestI2UnknownRefidErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':i1 id=MAIN. Apple' + #10 +
+    ':i2 refid=NOPE. Fruit' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+  AssertEquals(1, D.IndexCount());
+end;
+
+procedure TTestIndex.TestI1RootsKeepEmptySegments;
+var
+  D: TDocument;
+  Roots: TList<string>;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':i1 roots=''A  B ''. Apple' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Roots := (HeadChild(D, 0) as TI1).SynRoots();
+  // C++ splits on ' ' and pushes every segment, including
+  // empties from double / trailing spaces.
+  AssertEquals(4, Roots.Count);
+  AssertEquals('A', Roots.Items[0]);
+  AssertEquals('', Roots.Items[1]);
+  AssertEquals('B', Roots.Items[2]);
+  AssertEquals('', Roots.Items[3]);
+end;
+
+procedure TTestIndex.TestI1EmptyRootsIsOneSegment;
+var
+  D: TDocument;
+  Roots: TList<string>;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':i1 roots=''''. Apple' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Roots := (HeadChild(D, 0) as TI1).SynRoots();
+  // C++ pushes substr(0, npos) even for an empty value.
+  AssertEquals(1, Roots.Count);
+  AssertEquals('', Roots.Items[0]);
+end;
+
+procedure TTestIndex.TestIcmdAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':icmd foo=bar. DOIT' + #10 +
+    ':euserdoc.' + #10);
+  // C++ ICmd::parse reports ERR1_ATTRNOTDEF for attributes.
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestIndex.TestIcmdFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':icmd global. DOIT' + #10 +
+    ':euserdoc.' + #10);
+  // C++ ICmd::parse reports ERR1_ATTRNOTDEF for flags.
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestIndex.TestIsynWithoutRootRegisters;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':isyn. Apricot Banana' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  // C++ ISyn::parse calls addSynonym unconditionally, even
+  // with an empty root key.
+  AssertEquals(1, D.SynonymCount());
 end;
 
 end.
