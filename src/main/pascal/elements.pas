@@ -149,6 +149,11 @@ type
     // Consumes up to and including ttTagEnd without interpreting
     // anything (for bad/unsupported tags). Returns the next token.
     function SkipAttributes: TToken;
+    // Tag::parseCleanup: report ATok (a tag not handled by the
+    // caller) and skip only its attributes, leaving ATok on the
+    // first token after the tag end. A bad tag reports as
+    // undefined, anything else as out of context.
+    procedure ParseCleanup(var ATok: TToken);
     // Handles one inline token, updating ATok to the next token.
     // Returns False when ATok is a block tag the caller must
     // dispatch, or a nested heading / footnote page start.
@@ -941,6 +946,22 @@ type
     function Parse(ATok: TToken): TToken; override;
   end;
 
+  // A whitespace token inside a LITERAL tag (:fig/:figcap):
+  // the C++ WhiteSpace node with Tag::LITERAL handling. A
+  // newline token (_spaces = 0) encodes LINE_BREAK; a run of
+  // spaces encodes SPACE bytes, toggle-wrapping an odd
+  // remainder or an even run not at column 1.
+  TWhiteSpace = class(TTag)
+  private
+    FSpaces: Byte;
+    FNewLine: Boolean;
+  public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; const AText: string);
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   TFig = class(TTag)
   public
     function Parse(ATok: TToken): TToken; override;
@@ -1252,6 +1273,27 @@ begin
       Tok := FContext.NextToken();
   end;
   Result := FContext.NextToken();
+end;
+
+procedure TTag.ParseCleanup(var ATok: TToken);
+begin
+  if ATok.TagId = utBadTag then
+    FContext.RecordError('Undefined tag ' + ATok.Text +
+      ' at line ' + IntToStr(ATok.Line))
+  else
+    FContext.RecordError('Tag ' + ATok.Text +
+      ' not allowed in this context at line ' + IntToStr(ATok.Line));
+  while ATok.Kind <> ttTagEnd do
+  begin
+    if ATok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(ATok.Line))
+    else if ATok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+      ATok := FContext.NextToken();
+  end;
+  ATok := FContext.NextToken();
 end;
 
 function IsPunctByte(B: Int32): Boolean;
@@ -6796,6 +6838,67 @@ begin
   Result := SkipAttributes();
 end;
 
+constructor TWhiteSpace.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; const AText: string);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  if (Length(AText) > 0) and (OrdAt(AText, 0) = Ord(#10)) then
+  begin
+    FSpaces := 0;
+    FNewLine := True;
+  end
+  else
+  begin
+    FSpaces := Byte(Length(AText));
+    FNewLine := False;
+  end;
+end;
+
+function TWhiteSpace.Parse(ATok: TToken): TToken;
+begin
+  Result := FContext.NextToken();
+end;
+
+procedure TWhiteSpace.BuildText(ACell: TCell);
+var
+  I: Int;
+begin
+  // WhiteSpace::buildText with Tag::LITERAL.
+  if FSpaces > 0 then
+  begin
+    if FCol = 1 then
+    begin
+      for I := 0 to Int(FSpaces) div 2 - 1 do
+        ACell.AddByte(CellSpace);
+      if (FSpaces mod 2) = 1 then
+      begin
+        ACell.AddByte(CellToggleSpacing);
+        ACell.AddByte(CellSpace);
+        ACell.AddByte(CellToggleSpacing);
+      end;
+    end
+    else if FSpaces > 1 then
+    begin
+      if (FSpaces mod 2) = 1 then
+      begin
+        for I := 0 to Int(FSpaces) div 2 - 1 do
+          ACell.AddByte(CellSpace);
+      end
+      else
+      begin
+        for I := 0 to Int(FSpaces) div 2 - 2 do
+          ACell.AddByte(CellSpace);
+        ACell.AddByte(CellToggleSpacing);
+        ACell.AddByte(CellSpace);
+        ACell.AddByte(CellToggleSpacing);
+      end;
+    end;
+    // A single space not at column 1 encodes nothing.
+  end
+  else if FNewLine then
+    ACell.AddByte(CellLineBreak);
+end;
+
 function TFig.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
@@ -6821,8 +6924,21 @@ begin
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
+    else if Tok.Kind = ttWhitespace then
+    begin
+      // :fig is LITERAL: keep the whitespace token as a node.
+      Child := TWhiteSpace.Create(FContext, Self, Tok.Line, Tok.Col,
+        Tok.Text);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else if ParseInline(Tok) then
       Continue
+    else if Tok.Kind = ttTag then
+      // As in Fig::parse: a tag parseInline does not handle is
+      // a parseCleanup error (only its attributes are skipped);
+      // the figure keeps parsing.
+      ParseCleanup(Tok)
     else
       Break;
   end;
@@ -6843,7 +6959,9 @@ end;
 
 function TEndFig.Parse(ATok: TToken): TToken;
 begin
-  Result := SkipAttributes();
+  // EFig has no parse() in the C++, so the default Tag::parse
+  // reports attributes/flags on :efig instead of skipping them.
+  Result := ParseAttributes();
 end;
 
 procedure TEndFig.BuildText(ACell: TCell);
@@ -6857,16 +6975,92 @@ end;
 function TFigcap.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
+  Child: TElement;
 begin
+  // Figcap::parse is a custom loop, not parseInline: only words,
+  // entities, punctuation, LITERAL whitespace and commands are
+  // allowed; any other tag is a parseCleanup error, and bad
+  // tags/entities report as undefined.
   Tok := ParseAttributes();
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and
              ((Tok.TagId = utEUserDoc) or (Tok.TagId = utEFig))) do
   begin
-    if ParseInline(Tok) then
-      Continue
+    case Tok.Kind of
+      ttWord:
+        begin
+          Child := TTextWord.Create(FContext, Self, Tok.Line, Tok.Col,
+            Tok.Text);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      ttPunctuation:
+        begin
+          Child := TPunctuation.Create(FContext, Self, Tok.Line, Tok.Col,
+            Tok.Text);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      ttEntity:
+        begin
+          Child := TEntity.Create(FContext, Self, Tok.Line, Tok.Col,
+            Tok.Text);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      ttWhitespace:
+        begin
+          // :figcap is LITERAL: keep the whitespace token as a node.
+          Child := TWhiteSpace.Create(FContext, Self, Tok.Line, Tok.Col,
+            Tok.Text);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      ttCommand:
+        begin
+          if Tok.CmdId = cmdNameit then
+          begin
+            FContext.DefineNameit(Tok.Text);
+            Tok := FContext.NextToken();
+          end
+          else if Tok.CmdId = cmdBreak then
+          begin
+            Child := TBrCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end
+          else if Tok.CmdId = cmdCenter then
+          begin
+            Child := TCeCmd.Create(FContext, Self, Tok.Line, Tok.Col);
+            AppendChild(Child);
+            Tok := Child.Parse(Tok);
+          end
+          else if Tok.CmdId = cmdImbed then
+          begin
+            FContext.PushImbed(Tok.Text);
+            Tok := FContext.NextToken();
+          end
+          else if Tok.CmdId = cmdBad then
+          begin
+            FContext.RecordError('Unknown command at line ' +
+              IntToStr(Tok.Line));
+            Tok := FContext.NextToken();
+          end
+          else
+            // .* comments have no DOM effect here.
+            Tok := FContext.NextToken();
+        end;
+      ttErrorTag, ttErrorEntity:
+        begin
+          FContext.RecordError('Undefined tag ' + Tok.Text +
+            ' at line ' + IntToStr(Tok.Line));
+          Tok := FContext.NextToken();
+        end;
+      ttTag:
+        ParseCleanup(Tok);
     else
-      Break;
+      Tok := FContext.NextToken();
+    end;
   end;
   Result := Tok;
 end;

@@ -10,6 +10,7 @@ type
   private
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
+    function FirstWordText(const AParent: TElement): string;
   published
     procedure TestHdrefExpandsToLink;
     procedure TestHdrefEncodesLink;
@@ -29,6 +30,19 @@ end;
 function TTestHdrefFig.CellByte(const ACell: TCell; AIndex: Int): Int;
 begin
   Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+function TTestHdrefFig.FirstWordText(const AParent: TElement): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 0 to AParent.ChildCount() - 1 do
+    if AParent.ChildAt(I) is TTextWord then
+    begin
+      Result := (AParent.ChildAt(I) as TTextWord).Text;
+      Break;
+    end;
 end;
 
 procedure TTestHdrefFig.TestHdrefExpandsToLink;
@@ -120,8 +134,9 @@ begin
   AssertTrue(Fig is TFig);
   Cap := Fig.ChildAt(0);
   AssertTrue(Cap is TFigcap);
-  AssertTrue(Cap.ChildAt(0) is TTextWord);
-  AssertEquals('Caption', (Cap.ChildAt(0) as TTextWord).Text);
+  // The LITERAL space after :figcap. is a TWhiteSpace child; the
+  // first word child is 'Caption'.
+  AssertEquals('Caption', FirstWordText(Cap));
 end;
 
 end.
