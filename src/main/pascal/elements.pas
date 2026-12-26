@@ -5291,7 +5291,9 @@ end;
 
 function TEndWarning.Parse(ATok: TToken): TToken;
 begin
-  Result := SkipAttributes();
+  // EWarning has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes/flags on :ewarning instead of skipping.
+  Result := ParseAttributes();
 end;
 
 procedure TEndWarning.BuildText(ACell: TCell);
@@ -5312,7 +5314,9 @@ end;
 
 function TEndCaution.Parse(ATok: TToken): TToken;
 begin
-  Result := SkipAttributes();
+  // ECaution has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes/flags on :ecaution instead of skipping.
+  Result := ParseAttributes();
 end;
 
 procedure TEndCaution.BuildText(ACell: TCell);

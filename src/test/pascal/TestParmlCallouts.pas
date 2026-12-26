@@ -16,6 +16,9 @@ type
     procedure TestNoteUsesNlsLabel;
     procedure TestNoteTextAttributeOverridesLabel;
     procedure TestWarningEncodesLabelAndEnd;
+    procedure TestEndWarningWithAttributeErrors;
+    procedure TestEndCautionWithAttributeErrors;
+    procedure TestEndWarningFlagErrors;
     procedure TestLinesEncodesAlignment;
     procedure TestTopLevelParmlEndsWithLineBreak;
   end;
@@ -150,6 +153,41 @@ begin
   AssertEquals(4, CellByte(C, 8));
   AssertEquals(0, CellByte(C, 9));
   AssertEquals($FA, CellByte(C, 12));
+end;
+
+procedure TTestParmlCallouts.TestEndWarningWithAttributeErrors;
+var
+  D: TDocument;
+begin
+  // EWarning has no parse() in the C++, so Tag::parseAttributes
+  // reports attributes instead of skipping them.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':warning. careful :ewarning foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestParmlCallouts.TestEndCautionWithAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':caution. careful :ecaution foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestParmlCallouts.TestEndWarningFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':warning. careful :ewarning global.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(D.ErrorCount() >= 1);
 end;
 
 procedure TTestParmlCallouts.TestLinesEncodesAlignment;
