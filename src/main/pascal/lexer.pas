@@ -57,6 +57,8 @@ type
     procedure PushInput(AInput: TIpfInput);
     function NextToken: TToken;
     function IsInTag: Boolean;
+    // File name of the current (top-of-stack) input; '' for strings.
+    function CurrentFileName: string;
   end;
 
 implementation
@@ -173,6 +175,14 @@ end;
 function TLexer.IsInTag(): Boolean;
 begin
   Result := FInTag;
+end;
+
+function TLexer.CurrentFileName: string;
+begin
+  if FInput = nil then
+    Result := ''
+  else
+    Result := FInput.FileName();
 end;
 
 procedure TLexer.PushInput(AInput: TIpfInput);

@@ -32,6 +32,9 @@ type
   // the TDocument class. Implemented by TDocument (document.pas).
   IParseContext = interface
     function NextToken: TToken;
+    // File name of the input currently being lexed ('' for strings);
+    // captured on elements for the -x cross-reference listing.
+    function SourceFileName: string;
     procedure RecordError(const AMessage: string);
     // Intern a word in the global dictionary (no-op on duplicates).
     procedure AddToDict(const AText: string);
@@ -68,6 +71,12 @@ type
     // Page (TOC) index for a res / id / name; -1 when unknown.
     function TocIndexByRes(ARes: UInt16): Int;
     function TocIndexById(const AKey: string): Int;
+    // Records a cross-reference to a page definition for the -x
+    // summary (Document::addXRef); records an error when the
+    // target is not defined.
+    procedure AddXRefByRes(ARes: UInt16; const AFile: string; ALine: Int);
+    procedure AddXRefByKey(const AKey: string; const AFile: string;
+      ALine: Int);
     // Creates and registers a new cell (used by TPage during Build).
     function CreateCell: TCell;
     // Ordered-list item letters (NLS olChars, default a-z).
@@ -121,10 +130,13 @@ type
     FParent: TElement;
     FLine: Int;
     FCol: Int;
+    FSourceFile: string;
     FChildren: TList<TElement>;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int);
+    function Line: Int;
+    function SourceFile: string;
     function ChildCount: Int;
     function ChildAt(AIndex: Int): TElement;
     procedure AppendChild(AChild: TElement);
@@ -1183,7 +1195,18 @@ begin
   FParent := AParent;
   FLine := ALine;
   FCol := ACol;
+  FSourceFile := AContext.SourceFileName();
   FChildren := TList<TElement>.Create();
+end;
+
+function TElement.Line: Int;
+begin
+  Result := FLine;
+end;
+
+function TElement.SourceFile: string;
+begin
+  Result := FSourceFile;
 end;
 
 function TElement.ChildCount: Int;
@@ -2274,6 +2297,11 @@ begin
     FContext.RecordError('Link target not found');
     Exit;
   end;
+  // Link::doTopic records the -x cross-reference (internal only).
+  if FRefId <> '' then
+    FContext.AddXRefByKey(FRefId, SourceFile(), Line())
+  else
+    FContext.AddXRefByRes(FRes, SourceFile(), Line());
   // Internal topic link: ESC, size, type (0x05 text; hypergraphic
   // 0x01 partial / 0x04 full bitmap), tocIndex, hotspot, then
   // flag bytes and origin/size/style/group components when set.
@@ -2366,6 +2394,11 @@ begin
     FContext.RecordError('Link target not found');
     Exit;
   end;
+  // Link::doFootnote records the -x cross-reference too.
+  if FRefId <> '' then
+    FContext.AddXRefByKey(FRefId, SourceFile(), Line())
+  else
+    FContext.AddXRefByRes(FRes, SourceFile(), Line());
   Start := ACell.GetPos();
   ACell.AddByte(CellEscape);
   ACell.AddByte(0); // patched below
@@ -4766,7 +4799,9 @@ end;
 
 procedure TDdf.BuildText(ACell: TCell);
 begin
-  // Ddf::buildText: ESC 04 20 <word res>.
+  // Ddf::buildText records the -x cross-reference to its res.
+  FContext.AddXRefByRes(FRes, SourceFile(), Line());
+  // ESC 04 20 <word res>.
   ACell.AddByte(CellEscape);
   ACell.AddByte(4);
   ACell.AddByte($20);
@@ -5962,6 +5997,17 @@ begin
     AItem.SetToc(UInt16(Toc));
 end;
 
+// Records the -x cross-reference from an index element to its
+// parent page, mirroring I1/I2/ICmd::buildIndex.
+procedure RecordParentXRef(AContext: IParseContext; AElement: TElement;
+  ARes: UInt16; const AId: string);
+begin
+  if ARes <> 0 then
+    AContext.AddXRefByRes(ARes, AElement.SourceFile(), AElement.Line())
+  else if AId <> '' then
+    AContext.AddXRefByKey(AId, AElement.SourceFile(), AElement.Line());
+end;
+
 constructor TI1.Create(AContext: IParseContext; AParent: TElement;
   ALine: Int; ACol: Int);
 begin
@@ -6072,6 +6118,7 @@ end;
 procedure TI1.BuildIndex;
 begin
   ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+  RecordParentXRef(FContext, Self, FParentRes, FParentId);
 end;
 
 procedure TI1.AddSecondary(AItem: TIndexItem);
@@ -6186,6 +6233,7 @@ end;
 procedure TI2.ResolveToc;
 begin
   ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+  RecordParentXRef(FContext, Self, FParentRes, FParentId);
 end;
 
 function TI2.RefId: string;
@@ -6255,6 +6303,7 @@ end;
 procedure TICmd.BuildIndex;
 begin
   ResolveIndexToc(FContext, FParentRes, FParentId, FItem);
+  RecordParentXRef(FContext, Self, FParentRes, FParentId);
 end;
 
 function TICmd.Item: TIndexItem;

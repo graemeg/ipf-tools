@@ -17,6 +17,10 @@ uses
 
 type
   TIpfInput = class
+  protected
+    // Source file path for file-backed inputs ('' for strings);
+    // recorded on elements for the -x cross-reference listing.
+    FFileName: string;
   public
     { Next byte, or -1 at end of input. }
     function Get: Int32; virtual; abstract;
@@ -25,6 +29,7 @@ type
     procedure Unget(AByte: Int32); virtual; abstract;
     function CurrentLine: Int; virtual; abstract;
     function CurrentCol: Int; virtual; abstract;
+    function FileName: string;
   end;
 
   { TIpfInput over an in-memory string. AData is already Unicode
@@ -61,6 +66,11 @@ type
 
 implementation
 
+function TIpfInput.FileName: string;
+begin
+  Result := FFileName;
+end;
+
 constructor TFileInput.Create(const APath: string);
 var
   Reader: TStreamReader;
@@ -68,6 +78,7 @@ begin
   Reader := TStreamReader.Create(TFileInputStream.Create(APath));
   try
     inherited Create(Reader.ReadAll());
+    FFileName := APath;
   finally
     Reader.Free();
   end;
@@ -81,6 +92,7 @@ begin
   Reader := TStreamReader.Create(TFileInputStream.Create(APath));
   try
     inherited CreateDecoded(Reader.ReadAll(), AConverter);
+    FFileName := APath;
   finally
     Reader.Free();
   end;

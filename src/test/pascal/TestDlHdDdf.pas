@@ -102,7 +102,7 @@ var
   Found: Boolean;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=42. Heading' + #10 +
     ':p. See :ddf res=42. now.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());

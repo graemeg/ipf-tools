@@ -15,6 +15,8 @@ uses
   function ParseUInt(const S: string; var AValue: UInt32): Boolean;
   // ASCII upper-case copy.
   function StrUpper(const S: string): string;
+  // Right-align S in a field of AWidth with leading spaces.
+  function PadLeft(const S: string; AWidth: Int): string;
 
 implementation
 
@@ -71,6 +73,15 @@ begin
     if (Ch >= Ord('a')) and (Ch <= Ord('z')) then
       Result[I] := Byte(Ch - 32);
   end;
+end;
+
+function PadLeft(const S: string; AWidth: Int): string;
+var
+  I: Int;
+begin
+  Result := S;
+  for I := Length(Result) to AWidth - 1 do
+    Result := ' ' + Result;
 end;
 
 end.

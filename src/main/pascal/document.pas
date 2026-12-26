@@ -21,7 +21,7 @@ interface
 uses
   SysUtils, Generics.Collections, Streams, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls, strings, gnames, extfiles, bitmap;
+  controls, strings, gnames, extfiles, bitmap, xref;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -40,6 +40,10 @@ type
     FCells: TList<TCell>;
     FResMap: TDictionary<UInt16, Int>;
     FNameMap: TDictionary<string, Int>;
+    // -x cross-reference definitions, parallel to the maps above
+    // (Document::_resMap / _nameMap hold TocRefs in the C++).
+    FResRefs: TDictionary<UInt16, TTocRef>;
+    FNameRefs: TDictionary<string, TTocRef>;
     FBuilt: Boolean;
     FFonts: TFontCollection;
     FIndexList: TList<TI1>;
@@ -97,7 +101,9 @@ type
     function ParseTitle: TToken;
     // Fills a page's TOC flags/title and registers its res/id/name.
     procedure BuildPageTOC(APage: TPage; APageIndex: Int);
-    procedure RegisterNameOrId(const AKey: string; APageIndex: Int);
+    procedure RegisterNameOrId(const AKey: string; APageIndex: Int;
+      AElement: TElement);
+    procedure ClearXRefs;
     function HasNestedHeading(AElement: TElement): Boolean;
     // Write helpers, mirroring Document::write* in the C++ original.
     function WriteResMap(AOut: TOutBuffer): UInt32;
@@ -125,6 +131,9 @@ type
     // Writes the .hlp file image into AOut (header rewritten last).
     // Requires Build first.
     procedure Write(AOut: TOutBuffer);
+    // -x summary report (Document::summary): counts followed by the
+    // identifier cross-reference listing. Requires Build first.
+    function Summary: string;
     // Enables/disables full-text-search table generation.
     procedure SetSearchable(AValue: Boolean);
     // Selects INF-style output (header flag 0x01, no name map);
@@ -154,6 +163,10 @@ type
     function CellAt(AIndex: Int): TCell;
     // IParseContext implementation.
     function NextToken: TToken;
+    function SourceFileName: string;
+    procedure AddXRefByRes(ARes: UInt16; const AFile: string; ALine: Int);
+    procedure AddXRefByKey(const AKey: string; const AFile: string;
+      ALine: Int);
     procedure RecordError(const AMessage: string);
     procedure AddToDict(const AText: string);
     function NameitLookup(const AKey: string; var AExpansion: string): Boolean;
@@ -218,6 +231,8 @@ begin
   FCells := TList<TCell>.Create();
   FResMap := TDictionary<UInt16, Int>.Create();
   FNameMap := TDictionary<string, Int>.Create();
+  FResRefs := TDictionary<UInt16, TTocRef>.Create();
+  FNameRefs := TDictionary<string, TTocRef>.Create();
   FBuilt := False;
   FFonts := TFontCollection.Create();
   FIndexList := TList<TI1>.Create();
@@ -505,6 +520,33 @@ end;
 function TDocument.NextToken: TToken;
 begin
   Result := FLexer.NextToken();
+end;
+
+function TDocument.SourceFileName: string;
+begin
+  Result := FLexer.CurrentFileName();
+end;
+
+procedure TDocument.AddXRefByRes(ARes: UInt16; const AFile: string;
+  ALine: Int);
+var
+  Ref: TTocRef;
+begin
+  if FResRefs.TryGetValue(ARes, Ref) then
+    Ref.AddXRef(TXRef.Create(AFile, ALine))
+  else
+    RecordError('Cross-reference to undefined res ' + IntToStr(Int(ARes)));
+end;
+
+procedure TDocument.AddXRefByKey(const AKey: string; const AFile: string;
+  ALine: Int);
+var
+  Ref: TTocRef;
+begin
+  if FNameRefs.TryGetValue(AKey, Ref) then
+    Ref.AddXRef(TXRef.Create(AFile, ALine))
+  else
+    RecordError('Cross-reference to undefined id ' + AKey);
 end;
 
 procedure TDocument.RecordError(const AMessage: string);
@@ -970,14 +1012,32 @@ begin
   end;
 end;
 
-procedure TDocument.RegisterNameOrId(const AKey: string; APageIndex: Int);
+procedure TDocument.ClearXRefs;
+var
+  I: Int;
+begin
+  for I := 0 to FResRefs.Keys().Count - 1 do
+    FResRefs.Items[FResRefs.Keys().Items[I]].Free();
+  FResRefs.Clear();
+  for I := 0 to FNameRefs.Keys().Count - 1 do
+    FNameRefs.Items[FNameRefs.Keys().Items[I]].Free();
+  FNameRefs.Clear();
+end;
+
+procedure TDocument.RegisterNameOrId(const AKey: string; APageIndex: Int;
+  AElement: TElement);
 begin
   if AKey = '' then
     Exit;
   if FNameMap.ContainsKey(AKey) then
     RecordError('Duplicate id/name ' + AKey)
   else
+  begin
     FNameMap.Items[AKey] := APageIndex;
+    if AElement <> nil then
+      FNameRefs.Items[AKey] := TTocRef.Create(AElement.SourceFile(),
+        AElement.Line(), APageIndex);
+  end;
 end;
 
 procedure TDocument.BuildPageTOC(APage: TPage; APageIndex: Int);
@@ -1017,10 +1077,14 @@ begin
       if FResMap.ContainsKey(Hn.Res()) then
         RecordError('Duplicate res ' + IntToStr(Int(Hn.Res())))
       else
+      begin
         FResMap.Items[Hn.Res()] := APageIndex;
+        FResRefs.Items[Hn.Res()] := TTocRef.Create(Hn.SourceFile(),
+          Hn.Line(), APageIndex);
+      end;
     end;
-    RegisterNameOrId(Hn.Id(), APageIndex);
-    RegisterNameOrId(Hn.Name(), APageIndex);
+    RegisterNameOrId(Hn.Id(), APageIndex, Hn);
+    RegisterNameOrId(Hn.Name(), APageIndex, Hn);
     // Hn::buildTOC registers global ids/names only for HLP files.
     if Hn.IsGlobal() and not FIsInf then
     begin
@@ -1035,7 +1099,7 @@ begin
     Fn := APage.Head as TFn;
     APage.SetTocFlags(0);
     APage.SetTitle('');
-    RegisterNameOrId(Fn.Id(), APageIndex);
+    RegisterNameOrId(Fn.Id(), APageIndex, Fn);
   end;
 end;
 
@@ -1049,6 +1113,7 @@ begin
   FCells.Clear();
   FResMap.Clear();
   FNameMap.Clear();
+  ClearXRefs();
   FGNames := TGNames.Create();
   FHeader.Title := FTitle;
   FControls := TControls.Create();
@@ -1433,6 +1498,86 @@ begin
   // Rewrite the header now that every offset is known.
   FHeader.WriteTo(AOut);
   AOut.Seek(AOut.Size());
+end;
+
+// Insertion sorts for Summary's key lists (TList.Sort needs a
+// comparison closure; these lists are small).
+procedure SortUInt16Keys(AKeys: TList<UInt16>);
+var
+  I: Int;
+  J: Int;
+  Cur: UInt16;
+begin
+  for I := 1 to AKeys.Count - 1 do
+  begin
+    Cur := AKeys.Items[I];
+    J := I - 1;
+    while (J >= 0) and (AKeys.Items[J] > Cur) do
+    begin
+      AKeys.Items[J + 1] := AKeys.Items[J];
+      Dec(J);
+    end;
+    AKeys.Items[J + 1] := Cur;
+  end;
+end;
+
+procedure SortStringKeys(AKeys: TList<string>);
+var
+  I: Int;
+  J: Int;
+  Cur: string;
+begin
+  for I := 1 to AKeys.Count - 1 do
+  begin
+    Cur := AKeys.Items[I];
+    J := I - 1;
+    while (J >= 0) and (AKeys.Items[J] > Cur) do
+    begin
+      AKeys.Items[J + 1] := AKeys.Items[J];
+      Dec(J);
+    end;
+    AKeys.Items[J + 1] := Cur;
+  end;
+end;
+
+function TDocument.Summary: string;
+var
+  ResKeys: TList<UInt16>;
+  NameKeys: TList<string>;
+  I: Int;
+begin
+  if not FBuilt then
+    raise Exception.Create('TDocument.Summary called before Build');
+  Result := 'Number of pages:          ' + IntToStr(FPages.Count) + #10 +
+    'Pages defined by name:    ' + IntToStr(FNameMap.Count) + #10 +
+    'Pages defined by number:  ' + IntToStr(FResMap.Count) + #10 +
+    'Words in dictionary:      ' + IntToStr(FDict.Size()) + #10 +
+    'Number of index entries:  ' + IntToStr(IndexCount()) + #10 +
+    'Global index entries:     ' + IntToStr(FGNames.Count()) + #10 +
+    'Number of fonts used:     ' + IntToStr(FFonts.Count()) + #10 +
+    'Number of External files: ' + IntToStr(FExtFiles.Size()) + #10 +
+    #10 + 'Identifier Cross-reference' + #10;
+  // Res section in ascending order (C++ std::map<word, ...>).
+  ResKeys := FResRefs.Keys();
+  try
+    SortUInt16Keys(ResKeys);
+    for I := 0 to ResKeys.Count - 1 do
+      Result := Result + PadLeft(IntToStr(Int(ResKeys.Items[I])), 5) +
+        ':' + FResRefs.Items[ResKeys.Items[I]].Render();
+  finally
+    ResKeys.Free();
+  end;
+  // Name section sorted by key (C++ orders by dictionary-word
+  // pointer, which is unspecified; sorted keys are deterministic).
+  NameKeys := FNameRefs.Keys();
+  try
+    SortStringKeys(NameKeys);
+    for I := 0 to NameKeys.Count - 1 do
+      Result := Result + NameKeys.Items[I] + ':' + #10 + '      ' +
+        FNameRefs.Items[NameKeys.Items[I]].Render();
+  finally
+    NameKeys.Free();
+  end;
 end;
 
 end.

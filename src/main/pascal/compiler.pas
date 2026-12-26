@@ -31,6 +31,10 @@ type
     FInfoMessage: string;
     // Loads localization from the WIPFC environment directory.
     procedure LoadLocalization(ADoc: TDocument);
+    // Writes the -x summary log beside AOutputFile (extension
+    // replaced by .log), headed 'Summary for <output>'.
+    procedure WriteXRefLog(const AOutputFile: string;
+      const ASummary: string);
   public
     constructor Create;
     // Parses argv-style arguments (without the program name).
@@ -259,6 +263,36 @@ begin
   LoadLocalizationAt(ADoc, GetEnvironmentVariable('WIPFC'));
 end;
 
+procedure TCompiler.WriteXRefLog(const AOutputFile: string;
+  const ASummary: string);
+var
+  LogPath: string;
+  Dot: Int;
+  I: Int;
+  FileOut: TFileOutputStream;
+  Content: string;
+begin
+  Dot := -1;
+  for I := Length(AOutputFile) - 1 downto 0 do
+    if OrdAt(AOutputFile, I) = Ord('.') then
+    begin
+      Dot := I;
+      Break;
+    end;
+  if Dot >= 0 then
+    LogPath := Copy(AOutputFile, 0, Dot) + '.log'
+  else
+    LogPath := AOutputFile + '.log';
+  Content := 'Summary for ' + AOutputFile + #10#10 + ASummary;
+  FileOut := TFileOutputStream.Create(LogPath, fmCreate);
+  try
+    FileOut.Write(Pointer(Content), Length(Content));
+    FileOut.Flush();
+  finally
+    FileOut.Free();
+  end;
+end;
+
 procedure TCompiler.LoadLocalizationAt(ADoc: TDocument;
   const ABase: string);
 var
@@ -313,6 +347,8 @@ begin
     Buf := TOutBuffer.Create();
     Doc.Write(Buf);
     Buf.SaveToFile(FOutputFile);
+    if FXRef then
+      WriteXRefLog(FOutputFile, Doc.Summary());
     Result := 0;
   except
     on E: Exception do
