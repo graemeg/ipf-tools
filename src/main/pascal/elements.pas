@@ -87,6 +87,9 @@ type
     function CreateCell: TCell;
     // Ordered-list item letters (NLS olChars, default a-z).
     function OLChars: string;
+    // Ordered-list closer for a nest level (NLS olClose1/2,
+    // defaults '.' / ')').
+    function OlClose(ALevel: Int): string;
     // Unordered-list bullet for a nest level (NLS ulItemId1..3,
     // cycled by level mod 3).
     function UlBullet(ALevel: Int): string;
@@ -354,6 +357,14 @@ type
     procedure BuildText(ACell: TCell); override;
   end;
 
+  // :lp as a direct child of :ol (Lp::buildText: set the left
+  // margin, then END_PARAGRAPH). Indent is 1, as elsewhere.
+  TLp = class(TTag)
+  public
+    function Parse(ATok: TToken): TToken; override;
+    procedure BuildText(ACell: TCell); override;
+  end;
+
   THn = class(TTag)
   private
     FLevel: Int;
@@ -486,6 +497,7 @@ type
   TOl = class(TTag)
   private
     FCompact: Boolean;
+    FVeryCompact: Boolean;
     FEndOlSeen: Boolean;
     FNestLevel: Int;
     function ParseAttributes: TToken; override;
@@ -502,9 +514,11 @@ type
     FNumberText: string;
     FCloserText: string;
     FLevel: Int;
+    FCompact: Boolean;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int);
+      ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int;
+      ACompact: Boolean);
     function NumberText: string;
     function CloserText: string;
     function Parse(ATok: TToken): TToken; override;
@@ -2652,6 +2666,29 @@ begin
   ACell.AddByte(CellEndParagraph);
 end;
 
+function TLp.Parse(ATok: TToken): TToken;
+var
+  Tok: TToken;
+begin
+  Tok := ParseAttributes();
+  while (Tok.Kind <> ttEnd) and
+        not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
+  begin
+    if not ParseInline(Tok) then
+      Break;
+  end;
+  Result := Tok;
+end;
+
+procedure TLp.BuildText(ACell: TCell);
+begin
+  ACell.AddByte(CellEscape);
+  ACell.AddByte(3);
+  ACell.AddByte(2);
+  ACell.AddByte(1);
+  ACell.AddByte(CellEndParagraph);
+end;
+
 constructor THn.Create(AContext: IParseContext; AParent: TElement;
   ALine: Int; ACol: Int; ALevel: Int);
 begin
@@ -3874,10 +3911,16 @@ begin
       if Tok.Text = 'compact' then
         FCompact := True
       else if Tok.Text = 'verycompact' then
-        FCompact := True
+        FVeryCompact := True
       else
-        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttAttribute then
+    begin
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -3887,7 +3930,8 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
@@ -3913,10 +3957,13 @@ var
   Tok: TToken;
   Child: TElement;
   ItemCount: Int;
+  NeedLine: Boolean;
 begin
   FCompact := False;
+  FVeryCompact := False;
   FEndOlSeen := False;
   ItemCount := 0;
+  NeedLine := True;
   Tok := ParseAttributes();
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
@@ -3928,50 +3975,107 @@ begin
     case Tok.TagId of
       utLI:
         begin
+          // _veryCompact || ( _compact && !needLine ): the first
+          // item after the list start still gets a paragraph break.
           Child := TOlLi.Create(FContext, Self, Tok.Line, Tok.Col,
-            ItemCount, FNestLevel);
+            ItemCount, FNestLevel,
+            FVeryCompact or (FCompact and not NeedLine));
           Inc(ItemCount);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := False;
+        end;
+      utDL:
+        begin
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utOL:
+        begin
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utLP:
+        begin
+          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utPARML:
+        begin
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utSL:
+        begin
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utUL:
+        begin
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utEOL:
         begin
           // Recorded as a flag (not a child); Linearize emits a
-          // TEndOl element at the end.
+          // TEndOl element at the end. Parse through TEndOl so
+          // attributes/flags on :eol are reported.
           FEndOlSeen := True;
-          Tok := SkipAttributes();
+          // EOl has no parse() in the C++: base parseAttributes
+          // reports attributes/flags on the end tag.
+          Tok := inherited ParseAttributes();
           Break;
         end;
     else
-      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-        IntToStr(Tok.Line));
-      Tok := SkipAttributes();
+      // Ol::parse: unhandled tag -> ERR1_NOENDLIST, return the
+      // token unconsumed to the parent.
+      FContext.RecordCodedErrorAt(ERR1_NOENDLIST,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Break;
     end;
   end;
   Result := Tok;
 end;
 
 constructor TOlLi.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int);
+  ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int;
+  ACompact: Boolean);
 var
   Chars: string;
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FItemNumber := AItemNumber;
   FLevel := ANestLevel;
+  FCompact := ACompact;
   if ANestLevel mod 2 = 1 then
   begin
+    // olChar( itemNumber ): the letter index is the item number
+    // (modulo the olChars length), not the nest level.
     Chars := AContext.OLChars();
     if Chars = '' then
       Chars := 'abcdefghijklmnopqrstuvwxyz';
     FNumberText := Chr(OrdAt(Chars, AItemNumber mod Length(Chars)));
-    FCloserText := ')';
   end
   else
-  begin
     FNumberText := IntToStr(AItemNumber + 1);
-    FCloserText := '.';
-  end;
+  FCloserText := AContext.OlClose(ANestLevel);
   AContext.AddToDict(FNumberText);
   AContext.AddToDict(FCloserText);
 end;
@@ -4002,6 +4106,13 @@ begin
       Break
     else if (Tok.Kind = ttTag) and (Tok.TagId = utEOL) then
       Break
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utP) then
+    begin
+      // parseBlock: a :p inside :li is a child of the item.
+      Child := TP.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utLP) then
     begin
       Child := TP.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -4055,15 +4166,33 @@ end;
 
 procedure TOlLi.BuildText(ACell: TCell);
 begin
-  // OlLi inserts Lm(indent) + P, then the number and closer words,
-  // then Lm(indent+3). Indent is 1 at the top level (nested lists
-  // are deferred), so the escapes use margins 1 and 4.
+  // OlLi::parse children, in order: Lm(indent), P or BrCmd when
+  // compact, then the number/closer, then Lm(indent + 3).
+  // Odd nest levels and items < 10 get a LiteralWhiteSpace
+  // (TOGGLE, SPACE) before the number; item >= 10 gets a
+  // toggle-spaced number word instead. The closer is always a
+  // toggle-spaced Punctuation. Indents are hardcoded 1/4 (nested
+  // list indents are not modelled, as elsewhere).
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
   ACell.AddByte(1);
-  ACell.AddByte(CellEndParagraph);
-  ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FNumberText)));
+  if FCompact then
+    ACell.AddByte(CellLineBreak)
+  else
+    ACell.AddByte(CellEndParagraph);
+  if (FLevel mod 2 = 1) or (FItemNumber < 9) then
+  begin
+    ACell.AddByte(CellToggleSpacing);
+    ACell.AddByte(CellSpace);
+    ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FNumberText)));
+  end
+  else
+  begin
+    ACell.AddByte(CellToggleSpacing);
+    ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FNumberText)));
+  end;
+  ACell.AddByte(CellToggleSpacing);
   ACell.AddWord(ACell.LDIndex(FContext.GlobalIndex(FCloserText)));
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);

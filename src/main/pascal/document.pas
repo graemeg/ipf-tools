@@ -212,6 +212,7 @@ type
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
     function OLChars: string;
+    function OlClose(ALevel: Int): string;
     function UlBullet(ALevel: Int): string;
     function AddFont(const AFaceName: string; AHeight, AWidth,
       ACodePage: UInt16): Byte;
@@ -932,6 +933,11 @@ end;
 function TDocument.OLChars: string;
 begin
   Result := FNls.OLChars();
+end;
+
+function TDocument.OlClose(ALevel: Int): string;
+begin
+  Result := FNls.OlClose(ALevel);
 end;
 
 function TDocument.UlBullet(ALevel: Int): string;
