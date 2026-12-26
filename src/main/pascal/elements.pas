@@ -1302,6 +1302,38 @@ begin
   Result := Byte(Low);
 end;
 
+// std::wcstoul( S, 0, 10 ) truncated to a word: as WcstoulByte,
+// but modulo 65536 (a negative value wraps, e.g. '-1' -> 65535).
+function WcstoulWord(const S: string): UInt16;
+var
+  I: Int;
+  Neg: Boolean;
+  Low: UInt64;
+begin
+  I := 0;
+  Neg := False;
+  while (I < Length(S)) and
+        ((OrdAt(S, I) = Ord(' ')) or (OrdAt(S, I) = Ord(#9)) or
+         (OrdAt(S, I) = Ord(#10)) or (OrdAt(S, I) = Ord(#13))) do
+    Inc(I);
+  if (I < Length(S)) and
+     ((OrdAt(S, I) = Ord('+')) or (OrdAt(S, I) = Ord('-'))) then
+  begin
+    Neg := OrdAt(S, I) = Ord('-');
+    Inc(I);
+  end;
+  Low := 0;
+  while (I < Length(S)) and (OrdAt(S, I) >= Ord('0')) and
+        (OrdAt(S, I) <= Ord('9')) do
+  begin
+    Low := (Low * 10 + UInt64(OrdAt(S, I) - Ord('0'))) mod 65536;
+    Inc(I);
+  end;
+  if Neg then
+    Low := (65536 - Low) mod 65536;
+  Result := UInt16(Low);
+end;
+
 // Intern each maximal run of word characters in a .nameit
 // expansion (e.g. 'Bar' -> one dict word). Nested entities in
 // expansions are deferred to milestone 4b.
@@ -6841,7 +6873,28 @@ var
   Tok: TToken;
   Child: TElement;
 begin
-  Tok := SkipAttributes();
+  // As in the C++: consume the :ctrldef tag until TAGEND,
+  // reporting attributes/flags on it instead of skipping them.
+  Tok := FContext.NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if Tok.Kind = ttAttribute then
+      FContext.RecordError('Attribute not defined in :ctrldef at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttFlag then
+      FContext.RecordError('Flag not defined in :ctrldef at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttErrorTag then
+      raise Exception.Create('Syntax error in tag at line ' +
+        IntToStr(Tok.Line))
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+      FContext.RecordError('Tag syntax error at line ' +
+        IntToStr(Tok.Line));
+    Tok := FContext.NextToken();
+  end;
+  Tok := FContext.NextToken();
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
   begin
@@ -6849,14 +6902,34 @@ begin
       Tok := FContext.NextToken()
     else if Tok.Kind = ttCommand then
     begin
-      if Tok.CmdId <> cmdComment then
+      if Tok.CmdId = cmdImbed then
+        FContext.PushImbed(Tok.Text)
+      else if Tok.CmdId <> cmdComment then
         FContext.RecordError('Command not allowed in :ctrldef at line ' +
           IntToStr(Tok.Line));
       Tok := FContext.NextToken();
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utECtrlDef) then
     begin
-      SkipAttributes();
+      Tok := FContext.NextToken();
+      while Tok.Kind <> ttTagEnd do
+      begin
+        if Tok.Kind = ttAttribute then
+          FContext.RecordError('Attribute not defined in :ectrldef at line ' +
+            IntToStr(Tok.Line))
+        else if Tok.Kind = ttFlag then
+          FContext.RecordError('Flag not defined in :ectrldef at line ' +
+            IntToStr(Tok.Line))
+        else if Tok.Kind = ttErrorTag then
+          raise Exception.Create('Syntax error in tag at line ' +
+            IntToStr(Tok.Line))
+        else if Tok.Kind = ttEnd then
+          raise Exception.Create('Unexpected end of input in tag')
+        else
+          FContext.RecordError('Tag syntax error at line ' +
+            IntToStr(Tok.Line));
+        Tok := FContext.NextToken();
+      end;
       Exit(FContext.NextToken());
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utPButton) then
@@ -6899,7 +6972,6 @@ var
   Tok: TToken;
   Key: string;
   Value: string;
-  Number: UInt32;
 begin
   FId := '';
   FRes := 0;
@@ -6918,12 +6990,9 @@ begin
             ' at line ' + IntToStr(Tok.Line));
       end
       else if Key = 'res' then
-      begin
-        if ParseUInt(Value, Number) then
-          FRes := UInt16(Number)
-        else
-          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
-      end
+        // As in the C++: wcstoul(value, 0, 10) truncated to a
+        // word; no digits means 0, no error.
+        FRes := WcstoulWord(Value)
       else if Key = 'text' then
         FText := Value
       else
@@ -7011,6 +7080,7 @@ var
   Sep: Int;
   Name: string;
   Btn: TControlButton;
+  Done: Boolean;
 begin
   if AControls.GetGroupById(FCtrlId) <> nil then
   begin
@@ -7020,22 +7090,25 @@ begin
   if FControls = '' then
     Exit;
   Grp := TControlGroup.Create(FCtrlId);
+  // As in the C++: split on ' ' and look up every segment,
+  // including empty ones from double/trailing spaces (an
+  // unknown-button error, but the group is still added).
   Start := 0;
-  while Start < Length(FControls) do
+  while True do
   begin
     Sep := Pos(' ', Copy(FControls, Start, Length(FControls) - Start));
     if Sep < 0 then
     begin
       Name := Copy(FControls, Start, Length(FControls) - Start);
       Start := Length(FControls);
+      Done := True;
     end
     else
     begin
       Name := Copy(FControls, Start, Sep);
       Start := Start + Sep + 1;
+      Done := False;
     end;
-    if Name = '' then
-      Continue;
     Btn := AControls.GetButtonById(Name);
     if Btn <> nil then
       Grp.AddButtonIndex(Btn.Index())
@@ -7043,6 +7116,8 @@ begin
       Grp.AddButtonIndex(UInt16(PredefinedButtonIndex(Name)))
     else
       FContext.RecordError('Unknown button ' + Name);
+    if Done then
+      Break;
   end;
   AControls.AddGroup(Grp);
   if FCoverpage then
@@ -8122,7 +8197,10 @@ begin
   FObjName := '';
   FDll := '';
   FObjInfo := '';
-  FArea := 3;
+  // Default ctrlarea is COVERPAGE (1), as in the C++ DocProf.
+  // Unobservable via CoverGroup: both COVERPAGE and BOTH map
+  // to SetCover(0) in Build.
+  FArea := 1;
 end;
 
 function TDocProf.Parse(ATok: TToken): TToken;
