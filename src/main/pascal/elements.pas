@@ -4228,8 +4228,14 @@ begin
       else if Tok.Text = 'verycompact' then
         FVeryCompact := True
       else
-        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Tok := FContext.NextToken();
+    end
+    else if Tok.Kind = ttAttribute then
+    begin
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -4239,7 +4245,8 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
@@ -4264,10 +4271,12 @@ function TSl.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
   Child: TElement;
+  NeedLine: Boolean;
 begin
   FCompact := False;
   FVeryCompact := False;
   FEndSlSeen := False;
+  NeedLine := True;
   Tok := ParseAttributes();
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
@@ -4279,8 +4288,17 @@ begin
     case Tok.TagId of
       utLI:
         begin
+          // _veryCompact || ( _compact && !needLine ): the first
+          // item after the list start still gets a paragraph break.
           Child := TSlLi.Create(FContext, Self, Tok.Line, Tok.Col,
-            FVeryCompact or FCompact, FNestLevel);
+            FVeryCompact or (FCompact and not NeedLine), FNestLevel);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := False;
+        end;
+      utLP:
+        begin
+          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -4289,35 +4307,52 @@ begin
           Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utOL:
         begin
           Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utSL:
         begin
           Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utDL:
         begin
           Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utPARML:
+        begin
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utESL:
         begin
+          // Recorded as a flag (not a child); Linearize emits a
+          // TEndSl element at the end. ESl has no parse() in the
+          // C++: base parseAttributes reports attributes/flags.
           FEndSlSeen := True;
-          Tok := SkipAttributes();
+          Tok := inherited ParseAttributes();
           Break;
         end;
     else
-      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-        IntToStr(Tok.Line));
-      Tok := SkipAttributes();
+      // Sl::parse: unhandled tag -> ERR1_NOENDLIST, return the
+      // token unconsumed to the parent.
+      FContext.RecordCodedErrorAt(ERR1_NOENDLIST,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Break;
     end;
   end;
   Result := Tok;
@@ -4368,6 +4403,13 @@ begin
       Break
     else if (Tok.Kind = ttTag) and (Tok.TagId = utESL) then
       Break
+    else if (Tok.Kind = ttTag) and (Tok.TagId = utP) then
+    begin
+      // parseBlock: a :p inside :li is a child of the item.
+      Child := TP.Create(FContext, Self, Tok.Line, Tok.Col);
+      AppendChild(Child);
+      Tok := Child.Parse(Tok);
+    end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utLP) then
     begin
       Child := TP.Create(FContext, Self, Tok.Line, Tok.Col);
@@ -5072,7 +5114,6 @@ var
   Tok: TToken;
   Key: string;
   Value: string;
-  Number: UInt32;
 begin
   FTabSize := 10;
   FBreakage := 2;
@@ -5084,12 +5125,9 @@ begin
     begin
       SplitAttribute(Tok.Text, Key, Value);
       if Key = 'tsize' then
-      begin
-        if ParseUInt(Value, Number) then
-          FTabSize := Int(Number)
-        else
-          FContext.RecordError('Bad tsize value at line ' + IntToStr(Tok.Line));
-      end
+        // wcstoul( value, 0, 10 ) truncated to a byte: no digits
+        // is 0, trailing junk is ignored, no parse error.
+        FTabSize := Int(WcstoulByte(Value))
       else if Key = 'break' then
       begin
         if Value = 'none' then
@@ -5099,11 +5137,12 @@ begin
         else if Value = 'all' then
           FBreakage := 2
         else
-          FContext.RecordError('Bad break value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE,
+            FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
       end
       else
-        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
@@ -5111,8 +5150,8 @@ begin
       if Tok.Text = 'compact' then
         FCompact := True
       else
-        FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -5122,7 +5161,8 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
@@ -5170,14 +5210,17 @@ begin
         end;
       utPD:
         begin
-          FContext.RecordError(':pd without preceding :pt at line ' +
-            IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR1_DLDTDDMATCH,
+            FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
           Tok := SkipAttributes();
         end;
       utEParml:
         begin
+          // Recorded as a flag (not a child); Linearize emits a
+          // TEndParml element at the end. EParml has no parse()
+          // in the C++: base parseAttributes reports attributes.
           FEndParmlSeen := True;
-          Tok := SkipAttributes();
+          Tok := inherited ParseAttributes();
           Break;
         end;
       utDL:
@@ -5200,14 +5243,17 @@ begin
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          // A :sl in :parml is created with nest level 0 in the C++.
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
     else
-      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-        IntToStr(Tok.Line));
-      Tok := SkipAttributes();
+      // Parml::parse: unhandled tag -> ERR1_NOENDLIST, return
+      // the token unconsumed to the parent.
+      FContext.RecordCodedErrorAt(ERR1_NOENDLIST,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Break;
     end;
   end;
   Result := Tok;
@@ -5238,6 +5284,9 @@ begin
     if Tok.Kind = ttWord then
       Inc(FTextLength, Length(Tok.Text))
     else if Tok.Kind = ttPunctuation then
+      Inc(FTextLength)
+    else if Tok.Kind = ttEntity then
+      // An entity that is not a .nameit expansion counts as one.
       Inc(FTextLength)
     else if (Tok.Kind = ttWhitespace) and (Length(Tok.Text) > 0) and
             (OrdAt(Tok.Text, 0) <> Ord(#10)) then

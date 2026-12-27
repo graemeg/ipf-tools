@@ -10,10 +10,19 @@ type
   private
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
+    function LmStart(const ACell: TCell; ANth: Int): Int;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
   published
     procedure TestSimpleListParsesItems;
     procedure TestSimpleListEncoding;
     procedure TestSimpleListCompactUsesLineBreak;
+    procedure TestSlVeryCompactAllItemsBreak;
+    procedure TestSlLpDirectChildParses;
+    procedure TestSlParmlDirectChildParses;
+    procedure TestSlUnknownAttributeErrors;
+    procedure TestSlUnknownFlagErrors;
+    procedure TestSlEndSlAttributesError;
+    procedure TestSlUnknownTagInSlErrorsNoEndList;
     procedure TestParmlInSlLiParses;
     procedure TestXmpEncodesMonospaced;
     procedure TestEndXmpWithAttributeErrors;
@@ -35,6 +44,40 @@ end;
 function TTestSlXmpHide.CellByte(const ACell: TCell; AIndex: Int): Int;
 begin
   Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+// Index of the Nth ESC,3,2,1 (Lm 1) escape, or -1.
+function TTestSlXmpHide.LmStart(const ACell: TCell; ANth: Int): Int;
+var
+  I: Int;
+  Seen: Int;
+begin
+  Seen := 0;
+  Result := -1;
+  for I := 0 to Length(ACell.EncodedText) - 4 do
+    if (OrdAt(ACell.EncodedText, I) = $FF) and
+       (OrdAt(ACell.EncodedText, I + 1) = 3) and
+       (OrdAt(ACell.EncodedText, I + 2) = 2) and
+       (OrdAt(ACell.EncodedText, I + 3) = 1) then
+    begin
+      Inc(Seen);
+      if Seen = ANth then
+      begin
+        Result := I;
+        Exit;
+      end;
+    end;
+end;
+
+function TTestSlXmpHide.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 procedure TTestSlXmpHide.TestSimpleListParsesItems;
@@ -96,15 +139,134 @@ var
   D: TDocument;
   C: TCell;
 begin
+  // Under compact the first item still gets a paragraph break
+  // (needLine); only later items use a line break.
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1. Heading' + #10 +
     ':sl compact.' + #10 +
     ':li. one' + #10 +
+    ':li. two' + #10 +
     ':esl.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
-  AssertEquals($FD, CellByte(C, 4));
+  AssertEquals(CellEndParagraph, CellByte(C, 4));
+  AssertEquals(CellLineBreak, CellByte(C, LmStart(C, 2) + 4));
+end;
+
+procedure TTestSlXmpHide.TestSlVeryCompactAllItemsBreak;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl verycompact.' + #10 +
+    ':li. one' + #10 +
+    ':li. two' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellLineBreak, CellByte(C, 4));
+  AssertEquals(CellLineBreak, CellByte(C, LmStart(C, 2) + 4));
+end;
+
+procedure TTestSlXmpHide.TestSlLpDirectChildParses;
+var
+  D: TDocument;
+  Sl: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':lp. intro' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Sl := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Sl is TSl);
+  AssertEquals(2, Sl.ChildCount());
+  AssertTrue(Sl.ChildAt(0) is TLp);
+  AssertTrue(Sl.ChildAt(1) is TSlLi);
+end;
+
+procedure TTestSlXmpHide.TestSlParmlDirectChildParses;
+var
+  D: TDocument;
+  Sl: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':parml.' + #10 +
+    ':pt. term :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Sl := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Sl is TSl);
+  AssertEquals(2, Sl.ChildCount());
+  AssertTrue(Sl.ChildAt(0) is TParml);
+  AssertTrue(Sl.ChildAt(1) is TSlLi);
+end;
+
+procedure TTestSlXmpHide.TestSlUnknownAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl foo=bar.' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestSlXmpHide.TestSlUnknownFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl bogus.' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestSlXmpHide.TestSlEndSlAttributesError;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':li. one' + #10 +
+    ':esl foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 104: '));
+end;
+
+procedure TTestSlXmpHide.TestSlUnknownTagInSlErrorsNoEndList;
+var
+  D: TDocument;
+begin
+  // A known block tag Sl::parse does not handle is
+  // ERR1_NOENDLIST (116) and the token is returned unconsumed.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':sl.' + #10 +
+    ':p. stray' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 116: '));
 end;
 
 procedure TTestSlXmpHide.TestParmlInSlLiParses;

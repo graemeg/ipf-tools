@@ -10,9 +10,24 @@ type
   private
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
+    function MarginStart(const ACell: TCell; AMargin: Int;
+      ANth: Int): Int;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
   published
     procedure TestParmlParsesParamAndDescription;
     procedure TestParmlEncodesWithDefaultBreakAll;
+    procedure TestParmlBadBreakValueErrors;
+    procedure TestParmlUnknownAttributeErrors;
+    procedure TestParmlUnknownFlagErrors;
+    procedure TestParmlTsizeNonNumericNoError;
+    procedure TestParmlTsizeByteTruncation;
+    procedure TestParmlPdWithoutPtErrors;
+    procedure TestParmlEndParmlAttributesError;
+    procedure TestParmlUnknownTagErrorsNoEndList;
+    procedure TestParmlSlChildEndsWithLineBreak;
+    procedure TestParmlFitBreaksWhenTermTooLong;
+    procedure TestParmlFitStaysWhenTermShort;
+    procedure TestParmlCompactFirstNotCompact;
     procedure TestNoteUsesNlsLabel;
     procedure TestNoteTextAttributeOverridesLabel;
     procedure TestWarningEncodesLabelAndEnd;
@@ -35,6 +50,41 @@ end;
 function TTestParmlCallouts.CellByte(const ACell: TCell; AIndex: Int): Int;
 begin
   Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+// Index of the Nth ESC,3,2,AMargin escape, or -1.
+function TTestParmlCallouts.MarginStart(const ACell: TCell;
+  AMargin: Int; ANth: Int): Int;
+var
+  I: Int;
+  Seen: Int;
+begin
+  Seen := 0;
+  Result := -1;
+  for I := 0 to Length(ACell.EncodedText) - 4 do
+    if (OrdAt(ACell.EncodedText, I) = $FF) and
+       (OrdAt(ACell.EncodedText, I + 1) = 3) and
+       (OrdAt(ACell.EncodedText, I + 2) = 2) and
+       (OrdAt(ACell.EncodedText, I + 3) = AMargin) then
+    begin
+      Inc(Seen);
+      if Seen = ANth then
+      begin
+        Result := I;
+        Exit;
+      end;
+    end;
+end;
+
+function TTestParmlCallouts.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 procedure TTestParmlCallouts.TestParmlParsesParamAndDescription;
@@ -229,6 +279,201 @@ begin
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
   AssertEquals(CellLineBreak, CellByte(C, C.TextCount() - 1));
+end;
+
+procedure TTestParmlCallouts.TestParmlBadBreakValueErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml break=sideways.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 201: '));
+end;
+
+procedure TTestParmlCallouts.TestParmlUnknownAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml foo=bar.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestParmlCallouts.TestParmlUnknownFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml bogus.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestParmlCallouts.TestParmlTsizeNonNumericNoError;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // wcstoul('abc') is 0 with no error in the C++.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml tsize=abc break=none.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // Pd margin is indent (1) + tsize (0).
+  AssertTrue(MarginStart(C, 1, 2) >= 0);
+end;
+
+procedure TTestParmlCallouts.TestParmlTsizeByteTruncation;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // tsize is truncated to a byte: 300 -> 44, so Pd margin is 45.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml tsize=300 break=none.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertTrue(MarginStart(C, 45, 1) >= 0);
+end;
+
+procedure TTestParmlCallouts.TestParmlPdWithoutPtErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':pd. stray' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 118: '));
+end;
+
+procedure TTestParmlCallouts.TestParmlEndParmlAttributesError;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 104: '));
+end;
+
+procedure TTestParmlCallouts.TestParmlUnknownTagErrorsNoEndList;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':li. stray' + #10 +
+    ':pt. param :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 116: '));
+end;
+
+procedure TTestParmlCallouts.TestParmlSlChildEndsWithLineBreak;
+var
+  D: TDocument;
+  C: TCell;
+  I: Int;
+  Breaks: Int;
+begin
+  // A :sl inside :parml is created with nest level 0, so it
+  // gets its own trailing BrCmd before :eparml's.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':sl.' + #10 +
+    ':li. one' + #10 +
+    ':esl.' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  Breaks := 0;
+  for I := 0 to C.TextCount() - 1 do
+    if CellByte(C, I) = CellLineBreak then
+      Inc(Breaks);
+  AssertEquals(2, Breaks);
+end;
+
+procedure TTestParmlCallouts.TestParmlFitBreaksWhenTermTooLong;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // break=fit: term 'longterm' (8 >= tsize 5) breaks to a new line.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml tsize=5 break=fit.' + #10 +
+    ':pt. longterm :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellLineBreak, CellByte(C, MarginStart(C, 6, 1) + 4));
+end;
+
+procedure TTestParmlCallouts.TestParmlFitStaysWhenTermShort;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // break=fit: term 'ab' (2 < tsize 5) stays on the same line.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml tsize=5 break=fit.' + #10 +
+    ':pt. ab :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // Pd margin escape is followed by the description word, not $FD.
+  AssertTrue(CellByte(C, MarginStart(C, 6, 1) + 4) <> CellLineBreak);
+end;
+
+procedure TTestParmlCallouts.TestParmlCompactFirstNotCompact;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // compact applies only after the first :pt (notFirst).
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':parml compact.' + #10 +
+    ':pt. one :pd. desc' + #10 +
+    ':pt. two :pd. desc' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(CellEndParagraph, CellByte(C, MarginStart(C, 1, 1) + 4));
+  AssertEquals(CellLineBreak, CellByte(C, MarginStart(C, 1, 2) + 4));
 end;
 
 end.
