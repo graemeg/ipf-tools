@@ -11,9 +11,15 @@ type
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
     function FirstWordText(const AParent: TElement): string;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
   published
     procedure TestHdrefExpandsToLink;
     procedure TestHdrefEncodesLink;
+    procedure TestHdrefUnknownAttributeErrors;
+    procedure TestHdrefUnknownFlagErrors;
+    procedure TestHdrefBadResNoParseError;
+    procedure TestHdrefResZeroCreatesLink;
+    procedure TestHdrefEmptyAttributesNoLink;
     procedure TestFigEncodesBeginEnd;
     procedure TestFigcapParsesInlineText;
   end;
@@ -30,6 +36,17 @@ end;
 function TTestHdrefFig.CellByte(const ACell: TCell; AIndex: Int): Int;
 begin
   Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+function TTestHdrefFig.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 function TTestHdrefFig.FirstWordText(const AParent: TElement): string;
@@ -66,6 +83,77 @@ begin
   AssertTrue(Hdref.ChildAt(1) is TTextWord);
   AssertEquals('Reference', (Hdref.ChildAt(1) as TTextWord).Text);
   AssertTrue(Hdref.ChildAt(2) is TEndLink);
+end;
+
+procedure TTestHdrefFig.TestHdrefUnknownAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. :hdref foo=bar. text' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestHdrefFig.TestHdrefUnknownFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. :hdref bogus. text' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestHdrefFig.TestHdrefBadResNoParseError;
+var
+  D: TDocument;
+begin
+  // res is passed through verbatim to the generated :link, whose
+  // wcstoul yields 0 with no error.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 id=TARGET. Target' + #10 +
+    ':p. :hdref res=abc refid=TARGET. text' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestHdrefFig.TestHdrefResZeroCreatesLink;
+var
+  D: TDocument;
+  P: TElement;
+  Hdref: TElement;
+begin
+  // C++ emits a :link whenever res/refid is non-empty, even res=0;
+  // the link then reports ERR1_NOREFID (110) at build time.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. :hdref res=0. text' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 110: '));
+  P := D.PageAt(0).Head.ChildAt(0);
+  Hdref := P.ChildAt(0);
+  AssertTrue(Hdref is THdref);
+  AssertEquals(3, Hdref.ChildCount());
+end;
+
+procedure TTestHdrefFig.TestHdrefEmptyAttributesNoLink;
+var
+  D: TDocument;
+  P: TElement;
+  Hdref: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. :hdref res=. text' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  P := D.PageAt(0).Head.ChildAt(0);
+  Hdref := P.ChildAt(0);
+  AssertTrue(Hdref is THdref);
+  AssertEquals(0, Hdref.ChildCount());
 end;
 
 procedure TTestHdrefFig.TestHdrefEncodesLink;

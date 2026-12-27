@@ -6683,13 +6683,16 @@ var
   Tok: TToken;
   Key: string;
   Value: string;
-  Number: UInt32;
   RefId: string;
   Res: UInt16;
+  HasRefId: Boolean;
+  HasRes: Boolean;
   Link: TLink;
 begin
   RefId := '';
   Res := 0;
+  HasRefId := False;
+  HasRes := False;
   Tok := FContext.NextToken();
   while Tok.Kind <> ttTagEnd do
   begin
@@ -6697,23 +6700,26 @@ begin
     begin
       SplitAttribute(Tok.Text, Key, Value);
       if Key = 'refid' then
-        RefId := StrUpper(Value)
+      begin
+        RefId := StrUpper(Value);
+        HasRefId := Value <> '';
+      end
       else if Key = 'res' then
       begin
-        if ParseUInt(Value, Number) then
-          Res := UInt16(Number)
-        else
-          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
+        // Passed through verbatim to the generated :link, whose
+        // wcstoul yields 0 for non-numeric input with no error.
+        Res := WcstoulWord(Value);
+        HasRes := Value <> '';
       end
       else
-        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-        IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -6723,12 +6729,14 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
   Result := FContext.NextToken();
-  if (RefId = '') and (Res = 0) then
+  // A :link is emitted whenever res/refid is non-empty (even res=0).
+  if not HasRefId and not HasRes then
     Exit;
   Link := TLink.Create(FContext, Self, FLine, FCol);
   Link.SetRefId(RefId);
