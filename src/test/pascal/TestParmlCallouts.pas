@@ -33,6 +33,10 @@ type
     procedure TestCautionNewlineAfterLabel;
     procedure TestNoteTextAttributeOverridesLabel;
     procedure TestWarningEncodesLabelAndEnd;
+    procedure TestWarningParsesPChild;
+    procedure TestWarningParsesUlChild;
+    procedure TestWarningHeadingChildParseCleanups;
+    procedure TestCautionParsesPChild;
     procedure TestEndWarningWithAttributeErrors;
     procedure TestEndCautionWithAttributeErrors;
     procedure TestEndWarningFlagErrors;
@@ -258,6 +262,78 @@ begin
   AssertEquals(4, CellByte(C, 12));
   AssertEquals(0, CellByte(C, 13));
   AssertEquals($FA, CellByte(C, 16));
+end;
+
+procedure TTestParmlCallouts.TestWarningParsesPChild;
+var
+  D: TDocument;
+  Warning: TElement;
+begin
+  // Warning::parse takes block content as children, not as
+  // siblings of the warning.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':warning. careful :p. body :ewarning.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Warning := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Warning is TWarning);
+  AssertEquals(8, Warning.ChildCount());
+  AssertTrue(Warning.ChildAt(6) is TP);
+  AssertEquals('body',
+    ((Warning.ChildAt(6) as TP).ChildAt(0) as TTextWord).Text);
+  AssertTrue(Warning.ChildAt(7) is TEndWarning);
+end;
+
+procedure TTestParmlCallouts.TestWarningParsesUlChild;
+var
+  D: TDocument;
+  Warning: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':warning. careful :ul. :li. one :eul. :ewarning.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Warning := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Warning is TWarning);
+  AssertEquals(8, Warning.ChildCount());
+  AssertTrue(Warning.ChildAt(6) is TUl);
+  AssertTrue(Warning.ChildAt(7) is TEndWarning);
+end;
+
+procedure TTestParmlCallouts.TestWarningHeadingChildParseCleanups;
+var
+  D: TDocument;
+  Warning: TElement;
+begin
+  // H1..H6 inside a warning go through parseCleanup
+  // (ERR1_TAGCONTEXT); the following word stays inline.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':warning. careful :h1. Inside :ewarning.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(1, D.ErrorCount());
+  Warning := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Warning is TWarning);
+  AssertEquals('Inside', (Warning.ChildAt(6) as TTextWord).Text);
+end;
+
+procedure TTestParmlCallouts.TestCautionParsesPChild;
+var
+  D: TDocument;
+  Caution: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':caution. careful :p. body :ecaution.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Caution := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Caution is TCaution);
+  AssertEquals(8, Caution.ChildCount());
+  AssertTrue(Caution.ChildAt(6) is TP);
+  AssertTrue(Caution.ChildAt(7) is TEndCaution);
 end;
 
 procedure TTestParmlCallouts.TestEndWarningWithAttributeErrors;

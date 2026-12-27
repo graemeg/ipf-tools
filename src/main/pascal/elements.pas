@@ -745,6 +745,9 @@ type
     // Literal text after the header ('' when none).
     function AfterHeaderSeparator: string; virtual;
     function ParseAttributes: TToken; override;
+    // C++ parseBlock + parseListBlock dispatch for a Warning/
+    // Caution body token; False when the token is not handled.
+    function ParseCalloutBlock(var ATok: TToken): Boolean;
   public
     function Parse(ATok: TToken): TToken; override;
   end;
@@ -5588,11 +5591,68 @@ begin
       Break;
     end;
     if ParseInline(Tok) then
-      Continue
-    else
+      Continue;
+    if EndTagId() = utBadTag then
+      // Note::parse returns the first unhandled token.
       Break;
+    // Warning/Caution: headings, :acviewport and :fn are
+    // cleaned up; block and list content becomes children.
+    if (Tok.Kind = ttTag) and
+       (((Tok.TagId >= utH1) and (Tok.TagId <= utH6)) or
+        (Tok.TagId = utACViewport) or (Tok.TagId = utFn)) then
+      ParseCleanup(Tok)
+    else if not ParseCalloutBlock(Tok) then
+      ParseCleanup(Tok);
   end;
   Result := Tok;
+end;
+
+function TCallout.ParseCalloutBlock(var ATok: TToken): Boolean;
+var
+  Child: TElement;
+begin
+  Result := False;
+  if ATok.Kind <> ttTag then
+    Exit;
+  case ATok.TagId of
+    utP:
+      Child := TP.Create(FContext, Self, ATok.Line, ATok.Col);
+    utUl:
+      Child := TUl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+    utOl:
+      Child := TOl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+    utSl:
+      Child := TSl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+    utDl:
+      Child := TDl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+    utParml:
+      Child := TParml.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+    utNote:
+      Child := TNote.Create(FContext, Self, ATok.Line, ATok.Col);
+    utWarning:
+      Child := TWarning.Create(FContext, Self, ATok.Line, ATok.Col);
+    utCaution:
+      Child := TCaution.Create(FContext, Self, ATok.Line, ATok.Col);
+    utXmp:
+      Child := TXmp.Create(FContext, Self, ATok.Line, ATok.Col);
+    utLines:
+      Child := TLines.Create(FContext, Self, ATok.Line, ATok.Col);
+    utFig:
+      Child := TFig.Create(FContext, Self, ATok.Line, ATok.Col);
+    utArtwork:
+      Child := TArtwork.Create(FContext, Self, ATok.Line, ATok.Col);
+    utCGraphic:
+      Child := TCGraphic.Create(FContext, Self, ATok.Line, ATok.Col);
+    utTable:
+      Child := TTable.Create(FContext, Self, ATok.Line, ATok.Col);
+    utNT:
+      Child := TNt.Create(FContext, Self, ATok.Line, ATok.Col);
+  else
+    Exit;
+  end;
+  AppendChild(Child);
+  ATok := Child.Parse(ATok);
+  Result := True;
 end;
 
 function TNote.DefaultLabel: string;
