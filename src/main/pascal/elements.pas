@@ -362,9 +362,14 @@ type
   end;
 
   // :lp as a direct child of :ol (Lp::buildText: set the left
-  // margin, then END_PARAGRAPH). Indent is 1, as elsewhere.
+  // margin, then END_PARAGRAPH). The indent comes from the parent
+  // list: parent + 2 for :ul, parent + 3 for :ol, parent for :sl.
   TLp = class(TTag)
+  private
+    FIndent: Int;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int; AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
   end;
@@ -469,10 +474,11 @@ type
     FVeryCompact: Boolean;
     FEndUlSeen: Boolean;
     FNestLevel: Int;
+    FIndent: Int;
     function ParseAttributes: TToken; override;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ANestLevel: Int);
+      ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -481,11 +487,13 @@ type
   private
     FCompact: Boolean;
     FLevel: Int;
+    FIndent: Int;
     FBulletText: string;
     FSingleChar: Boolean;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ANestLevel: Int; ACompact: Boolean);
+      ALine: Int; ACol: Int; ANestLevel: Int; ACompact: Boolean;
+      AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure BuildLocalDict(APage: TPage; var ANeedNewCell: Boolean;
       var AToggleSpacing: Boolean); override;
@@ -504,10 +512,11 @@ type
     FVeryCompact: Boolean;
     FEndOlSeen: Boolean;
     FNestLevel: Int;
+    FIndent: Int;
     function ParseAttributes: TToken; override;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ANestLevel: Int);
+      ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -518,11 +527,12 @@ type
     FNumberText: string;
     FCloserText: string;
     FLevel: Int;
+    FIndent: Int;
     FCompact: Boolean;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
       ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int;
-      ACompact: Boolean);
+      ACompact: Boolean; AIndent: Int);
     function NumberText: string;
     function CloserText: string;
     function Parse(ATok: TToken): TToken; override;
@@ -543,10 +553,11 @@ type
     FVeryCompact: Boolean;
     FEndSlSeen: Boolean;
     FNestLevel: Int;
+    FIndent: Int;
     function ParseAttributes: TToken; override;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ANestLevel: Int);
+      ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -555,9 +566,11 @@ type
   private
     FCompact: Boolean;
     FLevel: Int;
+    FIndent: Int;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ACompact: Boolean; ANestLevel: Int);
+      ALine: Int; ACol: Int; ACompact: Boolean; ANestLevel: Int;
+      AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
   end;
@@ -604,10 +617,11 @@ type
     FCompact: Boolean;
     FEndDlSeen: Boolean;
     FNestLevel: Int;
+    FIndent: Int;
     function ParseAttributes: TToken; override;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ANestLevel: Int);
+      ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -689,10 +703,11 @@ type
     FCompact: Boolean;
     FEndParmlSeen: Boolean;
     FNestLevel: Int;
+    FIndent: Int;
     function ParseAttributes: TToken; override;
   public
     constructor Create(AContext: IParseContext; AParent: TElement;
-      ALine: Int; ACol: Int; ANestLevel: Int);
+      ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure Linearize(APage: TPage; ARoot: Boolean); override;
   end;
@@ -1461,6 +1476,20 @@ begin
   if Neg then
     Low := (65536 - Low) mod 65536;
   Result := UInt16(Low);
+end;
+
+// Left margin for a list nested inside a list with left margin
+// AParentIndent: 4 when the parent indent is 1, otherwise the
+// parent indent + 3 -- or + 4 when the parent is a :sl
+// (Ul/Ol/Dl/Parml/Sl::parse in the C++).
+function NestedIndent(AParentIndent: Int; AFromSl: Boolean): Int;
+begin
+  if AParentIndent = 1 then
+    Result := 4
+  else if AFromSl then
+    Result := AParentIndent + 4
+  else
+    Result := AParentIndent + 3;
 end;
 
 // std::wcstoul( S + AStart, &end, 10 ) truncated to a word, with
@@ -2762,6 +2791,13 @@ begin
   ACell.AddByte(CellEndParagraph);
 end;
 
+constructor TLp.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int; AIndent: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  FIndent := AIndent;
+end;
+
 function TLp.Parse(ATok: TToken): TToken;
 var
   Tok: TToken;
@@ -2781,7 +2817,7 @@ begin
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
-  ACell.AddByte(1);
+  ACell.AddByte(Byte(FIndent));
   ACell.AddByte(CellEndParagraph);
 end;
 
@@ -3270,25 +3306,25 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3306,7 +3342,7 @@ begin
         end;
       utParml:
         begin
-          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -3573,25 +3609,25 @@ begin
           end;
         utUL:
           begin
-            Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+            Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
         utOL:
           begin
-            Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+            Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
         utDL:
           begin
-            Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+            Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
         utSL:
           begin
-            Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+            Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3609,7 +3645,7 @@ begin
           end;
         utParml:
           begin
-            Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+            Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
           end;
@@ -3771,10 +3807,11 @@ begin
 end;
 
 constructor TUl.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ANestLevel: Int);
+  ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FNestLevel := ANestLevel;
+  FIndent := AIndent;
 end;
 
 function TUl.Parse(ATok: TToken): TToken;
@@ -3799,22 +3836,59 @@ begin
       utLI:
         begin
           Child := TUlLi.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel, FVeryCompact or (FCompact and not NeedLine));
+            FNestLevel, FVeryCompact or (FCompact and not NeedLine),
+            FIndent);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := False;
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utLP:
+        begin
+          // Ul::parse: a direct :lp uses indent + 2.
+          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col,
+            FIndent + 2);
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+        end;
+      utPARML:
+        begin
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utSL:
+        begin
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
+        end;
+      utUL:
+        begin
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
+          AppendChild(Child);
+          Tok := Child.Parse(Tok);
+          NeedLine := True;
         end;
       utEUL:
         begin
@@ -3857,32 +3931,36 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
       Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
-        FLevel + 1);
+        FLevel + 1, NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
-      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
     begin
-      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -3893,7 +3971,8 @@ begin
 end;
 
 constructor TUlLi.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ANestLevel: Int; ACompact: Boolean);
+  ALine: Int; ACol: Int; ANestLevel: Int; ACompact: Boolean;
+  AIndent: Int);
 var
   I: Int;
   Leads: Int;
@@ -3901,6 +3980,7 @@ begin
   inherited Create(AContext, AParent, ALine, ACol);
   FCompact := ACompact;
   FLevel := ANestLevel;
+  FIndent := AIndent;
   FBulletText := AContext.UlBullet(ANestLevel);
   // Length counts UTF-8 bytes; C++ compares wstring .size(), so a
   // bullet is "single" when it is one codepoint, i.e. exactly one
@@ -3924,13 +4004,11 @@ procedure TUlLi.BuildText(ACell: TCell);
 begin
   // UlLi::parse children, in order: Lm(indent), P or BrCmd when
   // compact, LiteralWhiteSpace + TextWord(bullet) when the bullet
-  // is a single character, then Lm(indent + 2). Indent is 1 at the
-  // top level (nested-list indents are not modelled), so the
-  // margins are 1 and 3.
+  // is a single character, then Lm(indent + 2).
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
-  ACell.AddByte(1);
+  ACell.AddByte(Byte(FIndent));
   if FCompact then
     ACell.AddByte(CellLineBreak)
   else
@@ -3946,7 +4024,7 @@ begin
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
-  ACell.AddByte(3);
+  ACell.AddByte(Byte(FIndent + 2));
 end;
 
 function TEndUl.Parse(ATok: TToken): TToken;
@@ -3964,10 +4042,11 @@ begin
 end;
 
 constructor TOl.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ANestLevel: Int);
+  ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FNestLevel := ANestLevel;
+  FIndent := AIndent;
 end;
 
 function TOl.ParseAttributes: TToken;
@@ -4050,7 +4129,7 @@ begin
           // item after the list start still gets a paragraph break.
           Child := TOlLi.Create(FContext, Self, Tok.Line, Tok.Col,
             ItemCount, FNestLevel,
-            FVeryCompact or (FCompact and not NeedLine));
+            FVeryCompact or (FCompact and not NeedLine), FIndent);
           Inc(ItemCount);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
@@ -4059,7 +4138,7 @@ begin
       utDL:
         begin
           Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1);
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4067,14 +4146,16 @@ begin
       utOL:
         begin
           Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1);
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
         end;
       utLP:
         begin
-          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col);
+          // Ol::parse: a direct :lp uses indent + 3.
+          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col,
+            FIndent + 3);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4082,7 +4163,7 @@ begin
       utPARML:
         begin
           Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1);
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4090,7 +4171,7 @@ begin
       utSL:
         begin
           Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1);
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4098,7 +4179,7 @@ begin
       utUL:
         begin
           Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1);
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4127,13 +4208,14 @@ end;
 
 constructor TOlLi.Create(AContext: IParseContext; AParent: TElement;
   ALine: Int; ACol: Int; AItemNumber: Int; ANestLevel: Int;
-  ACompact: Boolean);
+  ACompact: Boolean; AIndent: Int);
 var
   Chars: string;
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FItemNumber := AItemNumber;
   FLevel := ANestLevel;
+  FIndent := AIndent;
   FCompact := ACompact;
   if ANestLevel mod 2 = 1 then
   begin
@@ -4192,31 +4274,36 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
-      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
     begin
-      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -4242,12 +4329,11 @@ begin
   // Odd nest levels and items < 10 get a LiteralWhiteSpace
   // (TOGGLE, SPACE) before the number; item >= 10 gets a
   // toggle-spaced number word instead. The closer is always a
-  // toggle-spaced Punctuation. Indents are hardcoded 1/4 (nested
-  // list indents are not modelled, as elsewhere).
+  // toggle-spaced Punctuation.
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
-  ACell.AddByte(1);
+  ACell.AddByte(Byte(FIndent));
   if FCompact then
     ACell.AddByte(CellLineBreak)
   else
@@ -4268,7 +4354,7 @@ begin
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
-  ACell.AddByte(4);
+  ACell.AddByte(Byte(FIndent + 3));
 end;
 
 function TEndOl.Parse(ATok: TToken): TToken;
@@ -4362,41 +4448,47 @@ begin
           // _veryCompact || ( _compact && !needLine ): the first
           // item after the list start still gets a paragraph break.
           Child := TSlLi.Create(FContext, Self, Tok.Line, Tok.Col,
-            FVeryCompact or (FCompact and not NeedLine), FNestLevel);
+            FVeryCompact or (FCompact and not NeedLine), FNestLevel,
+            FIndent);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := False;
         end;
       utLP:
         begin
-          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col);
+          // Sl::parse: a direct :lp keeps the sl indent.
+          Child := TLp.Create(FContext, Self, Tok.Line, Tok.Col, FIndent);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, True));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, True));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, True));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, True));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4404,7 +4496,7 @@ begin
       utPARML:
         begin
           Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1);
+            FNestLevel + 1, NestedIndent(FIndent, True));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4430,32 +4522,37 @@ begin
 end;
 
 constructor TSlLi.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ACompact: Boolean; ANestLevel: Int);
+  ALine: Int; ACol: Int; ACompact: Boolean; ANestLevel: Int;
+  AIndent: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FCompact := ACompact;
   FLevel := ANestLevel;
+  FIndent := AIndent;
 end;
 
 constructor TSl.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ANestLevel: Int);
+  ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FNestLevel := ANestLevel;
+  FIndent := AIndent;
 end;
 
 constructor TDl.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ANestLevel: Int);
+  ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FNestLevel := ANestLevel;
+  FIndent := AIndent;
 end;
 
 constructor TParml.Create(AContext: IParseContext; AParent: TElement;
-  ALine: Int; ACol: Int; ANestLevel: Int);
+  ALine: Int; ACol: Int; ANestLevel: Int; AIndent: Int);
 begin
   inherited Create(AContext, AParent, ALine, ACol);
   FNestLevel := ANestLevel;
+  FIndent := AIndent;
 end;
 
 function TSlLi.Parse(ATok: TToken): TToken;
@@ -4489,31 +4586,36 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, True));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, True));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utDL) then
     begin
-      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, True));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, True));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utParml) then
     begin
-      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1);
+      Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+        NestedIndent(FIndent, True));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
     end
@@ -4525,12 +4627,12 @@ end;
 
 procedure TSlLi.BuildText(ACell: TCell);
 begin
-  // SlLi::buildText: margin escape (indent 1 at the top level),
-  // then a line break when compact, else end-of-paragraph.
+  // SlLi::buildText: margin escape, then a line break when
+  // compact, else end-of-paragraph.
   ACell.AddByte(CellEscape);
   ACell.AddByte(3);
   ACell.AddByte(2);
-  ACell.AddByte(1);
+  ACell.AddByte(Byte(FIndent));
   if FCompact then
     ACell.AddByte(CellLineBreak)
   else
@@ -4839,7 +4941,7 @@ begin
           begin
             First := False;
             NeedDdHd := True;
-            Child := TDtHd.Create(FContext, Self, Tok.Line, Tok.Col, 1);
+            Child := TDtHd.Create(FContext, Self, Tok.Line, Tok.Col, FIndent);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
             DthdLength := TDtHd(Child).TextLength();
@@ -4858,7 +4960,7 @@ begin
             NeedDdHd := False;
             if DthdLength < FTabSize then
               DthdLength := FTabSize;
-            Child := TDdHd.Create(FContext, Self, Tok.Line, Tok.Col, 1,
+            Child := TDdHd.Create(FContext, Self, Tok.Line, Tok.Col, FIndent,
               DthdLength);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
@@ -4883,7 +4985,7 @@ begin
           end
           else
           begin
-            Child := TDt.Create(FContext, Self, Tok.Line, Tok.Col, 1,
+            Child := TDt.Create(FContext, Self, Tok.Line, Tok.Col, FIndent,
               FTabSize, FBreakage, FCompact and not First);
             AppendChild(Child);
             Tok := Child.Parse(Tok);
@@ -4905,31 +5007,36 @@ begin
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utParml:
         begin
-          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -5301,7 +5408,7 @@ begin
     case Tok.TagId of
       utPT:
         begin
-          Child := TPt.Create(FContext, Self, Tok.Line, Tok.Col, 1,
+          Child := TPt.Create(FContext, Self, Tok.Line, Tok.Col, FIndent,
             FTabSize, FBreakage, FCompact and NotFirst);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
@@ -5324,26 +5431,30 @@ begin
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FNestLevel + 1);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
+            FNestLevel + 1, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
           // A :sl in :parml is created with nest level 0 in the C++.
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0,
+            NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -5628,15 +5739,15 @@ begin
     utP:
       Child := TP.Create(FContext, Self, ATok.Line, ATok.Col);
     utUl:
-      Child := TUl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+      Child := TUl.Create(FContext, Self, ATok.Line, ATok.Col, 0, 1);
     utOl:
-      Child := TOl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+      Child := TOl.Create(FContext, Self, ATok.Line, ATok.Col, 0, 1);
     utSl:
-      Child := TSl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+      Child := TSl.Create(FContext, Self, ATok.Line, ATok.Col, 0, 1);
     utDl:
-      Child := TDl.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+      Child := TDl.Create(FContext, Self, ATok.Line, ATok.Col, 0, 1);
     utParml:
-      Child := TParml.Create(FContext, Self, ATok.Line, ATok.Col, 0);
+      Child := TParml.Create(FContext, Self, ATok.Line, ATok.Col, 0, 1);
     utNote:
       Child := TNote.Create(FContext, Self, ATok.Line, ATok.Col);
     utWarning:
@@ -5839,25 +5950,25 @@ begin
         end;
       utUL:
         begin
-          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utOL:
         begin
-          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utSL:
         begin
-          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
       utDL:
         begin
-          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TDl.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
@@ -5875,7 +5986,7 @@ begin
         end;
       utParml:
         begin
-          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0);
+          Child := TParml.Create(FContext, Self, Tok.Line, Tok.Col, 0, 1);
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;
