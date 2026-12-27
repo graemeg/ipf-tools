@@ -13,6 +13,9 @@ type
     procedure TestSetLocalizationMissingConfigRaises;
     procedure TestLoadNlsFileBulletsClosersAndFont;
     procedure TestLoadNlsFileGrammarRanges;
+    procedure TestEntityFileNonAsciiFirstChar;
+    procedure TestEntityFileCp850;
+    procedure TestGrammarRangesAreCodePoints;
     procedure TestWriteDbcsLayout;
     procedure TestWriteUsesConfiguredCountryAndCodePage;
   end;
@@ -160,6 +163,61 @@ begin
     AssertEquals($7A, Int32(N.DbcsRangeAt(1)));
     AssertEquals($30, Int32(N.DbcsRangeAt(4)));
     AssertEquals($39, Int32(N.DbcsRangeAt(5)));
+  finally
+    N.Free();
+  end;
+end;
+
+procedure TTestNlsLocale.TestEntityFileNonAsciiFirstChar;
+var
+  N: TNls;
+begin
+  N := TNls.Create();
+  try
+    // helper/nlsconf.txt: en_US.UTF-8 uses the utf-8 converter and
+    // enti0000.txt, whose first character is a multi-byte UTF-8
+    // sequence. The split must be after the first code point.
+    N.SetLocalization('en_US.UTF-8', '../helper');
+    AssertEquals(Chr($E2) + Chr($80) + Chr($94), N.EntityChar('&mdash.'));
+    AssertEquals(Chr($C3) + Chr($A9), N.EntityChar('&ea.'));
+  finally
+    N.Free();
+  end;
+end;
+
+procedure TTestNlsLocale.TestEntityFileCp850;
+var
+  N: TNls;
+begin
+  // TNls.Create installs the ibm850 converter; helper/entity.txt is
+  // raw CP850 (0x82 = U+00E9).
+  N := TNls.Create();
+  try
+    N.LoadEntityFile('../helper/entity.txt');
+    AssertEquals(Chr($C3) + Chr($A9), N.EntityChar('&ea.'));
+  finally
+    N.Free();
+  end;
+end;
+
+procedure TTestNlsLocale.TestGrammarRangesAreCodePoints;
+var
+  N: TNls;
+begin
+  N := TNls.Create();
+  try
+    // jaJAUTF8.nls: Words=0-9+A-Z+a-z+FULLWIDTH DIGIT ZERO..NINE...
+    // Ranges must hold code points, not UTF-8 bytes.
+    N.SetLocalization('ja_JA.UTF-8', '../helper');
+    AssertEquals(12, N.DbcsRangeCount());
+    AssertEquals($30, Int32(N.DbcsRangeAt(0)));
+    AssertEquals($39, Int32(N.DbcsRangeAt(1)));
+    AssertEquals($FF10, Int32(N.DbcsRangeAt(6)));
+    AssertEquals($FF19, Int32(N.DbcsRangeAt(7)));
+    AssertEquals($FF21, Int32(N.DbcsRangeAt(8)));
+    AssertEquals($FF3A, Int32(N.DbcsRangeAt(9)));
+    AssertEquals($FF41, Int32(N.DbcsRangeAt(10)));
+    AssertEquals($FF5A, Int32(N.DbcsRangeAt(11)));
   finally
     N.Free();
   end;

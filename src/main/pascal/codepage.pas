@@ -75,30 +75,6 @@ begin
     Result := UInt32(B1) * 256 + UInt32(B2);
 end;
 
-procedure AppendUtf8(var S: string; Cp: UInt32);
-begin
-  if Cp < $80 then
-    S := S + Chr(Byte(Cp))
-  else if Cp < $800 then
-  begin
-    S := S + Chr(Byte($C0 or (Cp shr 6)));
-    S := S + Chr(Byte($80 or (Cp and $3F)));
-  end
-  else if Cp < $10000 then
-  begin
-    S := S + Chr(Byte($E0 or (Cp shr 12)));
-    S := S + Chr(Byte($80 or ((Cp shr 6) and $3F)));
-    S := S + Chr(Byte($80 or (Cp and $3F)));
-  end
-  else
-  begin
-    S := S + Chr(Byte($F0 or (Cp shr 18)));
-    S := S + Chr(Byte($80 or ((Cp shr 12) and $3F)));
-    S := S + Chr(Byte($80 or ((Cp shr 6) and $3F)));
-    S := S + Chr(Byte($80 or (Cp and $3F)));
-  end;
-end;
-
 constructor TCodePage.Create(const AName: string);
 begin
   inherited Create();

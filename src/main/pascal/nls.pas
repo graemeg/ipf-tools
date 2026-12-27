@@ -224,6 +224,7 @@ var
   Start: Int;
   LineEnd: Int;
   Line: string;
+  N: Int;
 begin
   Content := LoadTextFile(APath);
   Start := 0;
@@ -235,8 +236,16 @@ begin
     else
       LineEnd := Start + LineEnd;
     Line := Trim(Copy(Content, Start, LineEnd - Start));
-    if (Line <> '') and (Length(Line) > 1) then
-      FEntities.Items[Copy(Line, 1, Length(Line) - 1)] := Copy(Line, 0, 1);
+    // C++ readEntityFile splits after the first code point
+    // (wbuffer->substr(1) / (*wbuffer)[0]), not the first byte.
+    if Line <> '' then
+    begin
+      N := Utf8SeqLen(OrdAt(Line, 0));
+      if N = 0 then
+        N := 1;
+      if Length(Line) > N then
+        FEntities.Items[Copy(Line, N, Length(Line) - N)] := Copy(Line, 0, N);
+    end;
     Start := LineEnd + 1;
   end;
 end;
@@ -336,7 +345,7 @@ var
   C: UInt32;
 begin
   for C := AChr1 to AChr2 do
-    FGrammarChars := FGrammarChars + Chr(Byte(C));
+    AppendUtf8(FGrammarChars, C);
   FDbcsRanges.Add(UInt16(AChr1));
   FDbcsRanges.Add(UInt16(AChr2));
 end;
@@ -348,6 +357,10 @@ var
   Start: Int;
   PlusPos: Int;
   Item: string;
+  C: Int32;
+  Count: Int;
+  First: UInt32;
+  Third: UInt32;
 begin
   Start := 0;
   while Start <= Length(AValue) do
@@ -358,10 +371,24 @@ begin
     else
       PlusPos := Start + PlusPos;
     Item := Copy(AValue, Start, PlusPos - Start);
-    if Length(Item) > 1 then
-      AddGrammarItem(OrdAt(Item, 0), OrdAt(Item, 2))
-    else if Length(Item) = 1 then
-      AddGrammarItem(OrdAt(Item, 0), OrdAt(Item, 0));
+    // C++ indexes the wstring by code point (wbuffer[start+0] and
+    // wbuffer[start+2]), so ranges like the fullwidth digits in
+    // jaJAUTF8.nls hold code points, not UTF-8 bytes.
+    First := 0;
+    Third := 0;
+    Count := 0;
+    for C in Item do
+    begin
+      if Count = 0 then
+        First := UInt32(C)
+      else if Count = 2 then
+        Third := UInt32(C);
+      Inc(Count);
+    end;
+    if Count >= 3 then
+      AddGrammarItem(First, Third)
+    else if Count = 1 then
+      AddGrammarItem(First, First);
     Start := PlusPos + 1;
   end;
 end;
