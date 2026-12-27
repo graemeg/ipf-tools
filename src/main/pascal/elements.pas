@@ -3844,8 +3844,9 @@ begin
         end;
       utOL:
         begin
+          // Ul::parse passes nest level 0 for an :ol child.
           Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1, NestedIndent(FIndent, False));
+            0, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -3876,8 +3877,9 @@ begin
         end;
       utSL:
         begin
+          // Ul::parse passes nest level 0 for an :sl child.
           Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1, NestedIndent(FIndent, False));
+            0, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -3931,7 +3933,9 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utOL) then
     begin
-      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+      // Nested lists bubble to Ul::parse in the C++, which passes
+      // nest level 0 for :ol and :sl children.
+      Child := TOl.Create(FContext, Self, Tok.Line, Tok.Col, 0,
         NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
@@ -3952,7 +3956,7 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0,
         NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
@@ -4170,8 +4174,9 @@ begin
         end;
       utSL:
         begin
+          // Ol::parse passes nest level 0 for :sl and :ul children.
           Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1, NestedIndent(FIndent, False));
+            0, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4179,7 +4184,7 @@ begin
       utUL:
         begin
           Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1, NestedIndent(FIndent, False));
+            0, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
           NeedLine := True;
@@ -4274,7 +4279,9 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utUL) then
     begin
-      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+      // OlLi bubbles to Ol::parse in the C++, which passes nest
+      // level 0 for :ul and :sl children.
+      Child := TUl.Create(FContext, Self, Tok.Line, Tok.Col, 0,
         NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
@@ -4295,7 +4302,7 @@ begin
     end
     else if (Tok.Kind = ttTag) and (Tok.TagId = utSL) then
     begin
-      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, FLevel + 1,
+      Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col, 0,
         NestedIndent(FIndent, False));
       AppendChild(Child);
       Tok := Child.Parse(Tok);
@@ -5028,8 +5035,9 @@ begin
         end;
       utSL:
         begin
+          // Dl::parse passes nest level 0 for an :sl child.
           Child := TSl.Create(FContext, Self, Tok.Line, Tok.Col,
-            FNestLevel + 1, NestedIndent(FIndent, False));
+            0, NestedIndent(FIndent, False));
           AppendChild(Child);
           Tok := Child.Parse(Tok);
         end;

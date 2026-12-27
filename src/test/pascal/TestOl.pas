@@ -17,7 +17,8 @@ type
     procedure TestOrderedListCompactFlag;
     procedure TestNestedListsInOlLiParse;
     procedure TestParmlInOlLiParses;
-    procedure TestNestedOrderedListUsesLetters;
+    procedure TestNestedOrderedListInUlUsesNumbers;
+    procedure TestNestedOrderedListInOlUsesLetters;
     procedure TestOrderedListUnknownTagInListErrors;
     procedure TestTopLevelOlEndsWithLineBreak;
     procedure TestOlCompactFirstItemParagraphRestBreaks;
@@ -189,15 +190,15 @@ begin
   AssertEquals(0, D.ErrorCount());
 end;
 
-procedure TTestOl.TestNestedOrderedListUsesLetters;
+procedure TTestOl.TestNestedOrderedListInUlUsesNumbers;
 var
   D: TDocument;
   Ul: TElement;
   Ol: TElement;
   Li: TOlLi;
 begin
-  // :ol nested in :ul is at nest level 1, so items are lettered
-  // (a, b, ...) and closed with ')' instead of '.'.
+  // Ul::parse passes nest level 0 for an :ol child, so items are
+  // numbered and closed with '.', not lettered (milestone 79).
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1. Heading' + #10 +
     ':ul.' + #10 +
@@ -214,6 +215,34 @@ begin
   Ol := Ul.ChildAt(0).ChildAt(1);
   AssertTrue(Ol is TOl);
   Li := Ol.ChildAt(0) as TOlLi;
+  AssertEquals('1', Li.NumberText());
+  AssertEquals('.', Li.CloserText());
+end;
+
+procedure TTestOl.TestNestedOrderedListInOlUsesLetters;
+var
+  D: TDocument;
+  Ol: TElement;
+  Inner: TElement;
+  Li: TOlLi;
+begin
+  // Ol::parse passes _nestLevel + 1 for an :ol child, so the inner
+  // list is at nest level 1: lettered items closed with ')'.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':ol.' + #10 +
+    ':li. outer' + #10 +
+    ':ol.' + #10 +
+    ':li. inner' + #10 +
+    ':eol.' + #10 +
+    ':eol.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Ol := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Ol is TOl);
+  Inner := Ol.ChildAt(0).ChildAt(1);
+  AssertTrue(Inner is TOl);
+  Li := Inner.ChildAt(0) as TOlLi;
   AssertEquals('a', Li.NumberText());
   AssertEquals(')', Li.CloserText());
 end;
