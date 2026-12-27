@@ -160,7 +160,7 @@ The UTF-8 converter's `Decode` is currently the identity, so a
 Latin-1 or CP850 file compiled with `-u` would pass invalid UTF-8
 straight into the output. In v3:
 
-* `Decode` validates UTF-8 when `FIsUtf8` is set (rejecting overlong
+* Input is validated as UTF-8 at file boundaries (`TDocument.DecodeInput`; `Decode` itself stays the identity) (rejecting overlong
   forms, surrogates, `$C0`/`$C1`/`$F5`–`$FF`, truncated sequences,
   and code points above U+10FFFF). Each invalid sequence becomes
   U+FFFD and is reported once per file with a coded error giving
@@ -220,7 +220,7 @@ Escape lengths are single bytes, so UTF-8 payloads reach the cap
 sooner. Milestone 77 made the external `:link` refid truncate on
 encoded bytes and code-point boundaries. The launch, inform, and
 `:acviewport` payload sites must be audited for the same behaviour
-(milestone 84).
+(milestone 85).
 
 [[codepage]]
 === CountryDef code page: 65001
@@ -492,38 +492,26 @@ a candidate follow-up milestone.
 
 == Implementation plan
 
-Smallest-first TDD milestones (tests red → implement → green →
-commit):
+The detailed, agent-ready plan (files, functions, code sketches,
+tests) is `docs/unicode-v3-impl-plan.adoc`. Milestones:
 
-. *Milestone 81 — v3 mode plumbing.* `TDocument.SetUnicodeMode` /
-   `IParseContext.IsUnicode`, header version stamping, `-u`/`-u?`
-   switch and usage text, `L` → `L.UTF-8` locale resolution with the
-   missing-row fatal error, CountryDef code page 65001, and shipping
-   the Open Watcom UTF-8 resource files. Tests: header version bytes,
-   flags with `-i`, locale resolution, missing-row error, and no
-   change without `-u`.
-. *Milestone 82 — UTF-8 validation and truncation helper.* BOM
-   stripping, validating `Decode` with U+FFFD plus a coded warning,
-   and `TCodePage.TruncateEncoded` routed through the title, TOC,
-   dictionary, and font face name caps. Tests include a multi-byte
-   character straddling each cap, in both modes (v2.2 bytes
-   unchanged).
-. *Milestone 83 — v3 text bytes.* End-to-end: a document with `é`,
-   `•`, and CJK text, compiled with `-u`, stores UTF-8 in the
-   dictionary, TOC, header title, and string table; a v2.2 compile of
-   the same source still stores code-page bytes. `:i1` byte-based
-   check in v3; font code page 65001 and the `:font codepage=` warning.
-. *Milestone 84 — v3 NLS section and escape payloads.* UTF-8 grammar
-   tables (exact bits asserted, 84-byte shape) and the `IsUnicode`
-   branch in `TNls.Write`. Audit launch/inform/`:acviewport` payload
-   truncation for encoded length and code-point boundaries.
-. *Milestone 85 — PNG/WebP images.* Signature detection, PNG `IHDR`
-   and WebP `VP8`/`VP8L`/`VP8X` dimension parsing, the `'iM'` record,
-   and mixed BMP+PNG documents. The v2.2 unsupported-format error.
-   Tests use small checked-in fixture images.
-. *Milestone 86 — documentation.* `docs/plan.adoc` v3 section,
-   `CLAUDE.md` progress, usage text, and a v2.2-vs-v3 compatibility
-   note.
+. *81 — NLS parity fixes (v2.2).* Found while planning: entity files
+   are split after the first *byte* and `Grammar` ranges are read as
+   bytes, where the C++ uses code points (`Nls::readEntityFile`,
+   `Nls::processGrammar`). Every non-ASCII entity (`&ea.`, `&mdash.`)
+   is currently undefined, in code-page and UTF-8 locales alike, and
+   the `ja_JA` DBCS ranges are wrong. Must land before v3.
+. *82 — v3 mode plumbing.* `-u`, version stamp, `L` → `L.UTF-8`
+   resolution with no `default` fallback, code page 65001.
+. *83 — UTF-8 validation, BOM stripping, `TruncateEncoded`.* New
+   warning `ERR2_BADUTF8` (209), appended at the end of class 2 so all
+   C++ error numbers are unchanged.
+. *84 — v3 text bytes end-to-end.* Byte-exact tests, font code page,
+   `:i1` byte check.
+. *85 — v3 NLS grammar tables and escape payload audit.*
+. *86 — PNG/WebP `'iM'` image records.* v2.2 refusal uses the
+   existing `ERR1_BADFMT`.
+. *87 — documentation.*
 
 == Testing plan
 
@@ -551,8 +539,8 @@ commit):
 [cols="1,3", options="header"]
 |===
 | Risk / question | Mitigation / decision
-| Truncation splitting a UTF-8 sequence | Shared `TruncateEncoded` helper (milestone 82), with tests at every cap.
-| Invalid UTF-8 input reaching the output | Validating `Decode`, U+FFFD replacement, coded warning (milestone 82).
+| Truncation splitting a UTF-8 sequence | Shared `TruncateEncoded` helper (milestone 83), with tests at every cap.
+| Invalid UTF-8 input reaching the output | Validation at file boundaries (`TDocument.DecodeInput`), U+FFFD replacement, `ERR2_BADUTF8` warning (milestone 83).
 | Code-page resources loaded under `-u` | Prevented: `-u` resolves only `.UTF-8` rows and fails if one is missing.
 | Legacy viewers mis-render v3 files | Expected and accepted; v3 is opt-in. Readers follow <<reader-rules>>.
 | Poor search on CJK and Unicode punctuation | Known limitation (<<word-breaking>>); a v3-only lexer classifier is a candidate follow-up.

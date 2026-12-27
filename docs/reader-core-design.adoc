@@ -1,0 +1,458 @@
+= INF/HLP Reader Core — Design
+:toc:
+:status: Design — not yet implemented
+:scope: format library + dump tool; the BlaiseUI viewer is a separate, later design
+
+This document designs the *reader core*: a Blaise library that opens
+INF and HLP files, v2.2 and v3, and exposes their contents through a
+UI-agnostic model. Two consumers are planned:
+
+* `ipfdump`, a command-line dump tool (the first consumer, and the
+  main test oracle), and
+* a BlaiseUI help viewer, designed separately once v3 support in
+  wipfc is complete.
+
+Because both the compiler and the reader are written in Blaise, the
+format is cross-platform: macOS, Linux, Windows, and FreeBSD. OS/2
+is not currently a target.
+
+Related documents: `docs/unicode-v3-design.adoc` (v3 format, and the
+reader rules in its "Rules for readers" section),
+`docs/unicode-v3-impl-plan.adoc` (compiler milestones 81–87).
+
+== Goals
+
+* Read every section of v2.2 and v3 INF/HLP files written by wipfc,
+  IBM IPFC, or the Open Watcom C++ wipfc.
+* Turn page content (cells) into a stream of layout-neutral content
+  operations that a viewer lays out and a dump tool prints.
+* Decode text correctly: code pages for v2.2 (including per-font code
+  page switches), UTF-8 for v3 and for the Open Watcom `.UTF-8` hybrid.
+* Decode IBM `'bM'` bitmaps to pixels; expose v3 `'iM'` PNG/WebP
+  payloads to the viewer, which decodes them.
+* Never crash, hang, or read out of bounds on a malformed file.
+* Share code with the compiler where that is natural (code-page
+  tables, UTF-8 helpers, format constants).
+
+== Non-goals
+
+* Layout, rendering, fonts, window management, and navigation UI.
+  These belong to the viewer design.
+* Writing or editing INF/HLP files. That is wipfc.
+* Executing `reftype=launch` targets or loading `:acviewport` DLLs.
+  The core reports them; the application decides (default: never).
+* Help-manager integration (OS/2 `WinCreateHelpInstance` semantics for
+  HLP files). The core can open HLP files and look panels up by `res`;
+  application-help APIs come later, if ever.
+
+== Architecture
+
+=== Module layout
+
+Recommendation: convert the repository into a PasBuild multi-module
+project, following BlaiseUI's pattern (`<modules>` in the root
+`project.xml`, dependencies pointing strictly downwards):
+
+[cols="1,3", options="header"]
+|===
+| Module | Contents
+| `common` | `codepage.pas` + `ucm/` tables, UTF-8 helpers (`Utf8SeqLen`, `SanitizeUtf8`, `AppendUtf8`), shared format constants (header layout, cell control bytes, escape codes, image signatures)
+| `compiler` | wipfc as today (depends on `common`)
+| `reader` | the reader core library (depends on `common`)
+| `ipfdump` | the dump tool (depends on `reader`)
+| `viewer` | later: the BlaiseUI viewer (depends on `reader` and BlaiseUI)
+|===
+
+The move is mechanical but touches every path, so it gets its own
+milestone (R0). Do it *after* compiler milestone 87, so the v3 work
+is not disrupted. If PasBuild's multi-module test support turns out to
+be insufficient, the fallback is to keep one module with
+`src/main/pascal/reader/` units and test them from the existing
+`TestRunner`. That is acceptable for R1–R6, but the viewer needs a
+separate module anyway.
+
+Round-trip tests (compile with wipfc, read back with the core) live
+in a module that depends on both `compiler` and `reader`, e.g.
+`ipfdump`'s test suite or a dedicated `integration` module.
+
+=== Loading strategy
+
+* Read the whole file into memory (one `string`, which may hold NUL
+  bytes). INF files are small, typically well under 10 MB, and all
+  sections are addressed by absolute offsets, so random access over
+  one buffer is the simplest correct design. Memory-mapping is a
+  later optimisation, not a design requirement.
+* All multi-byte integers are little-endian, except inside PNG/WebP
+  payloads, which the core does not parse beyond their headers.
+* Sections are parsed *lazily* and cached: opening a file parses only
+  the header, extended header, NLS section, and TOC offset table.
+  The dictionary, TOC entries, cells, index, FTS, fonts, and images are
+  decoded on first use. A viewer opening a 5 MB INF should show the
+  first page without touching the FTS table or images.
+
+=== Bounds-checked reading
+
+Every read goes through one cursor type:
+
+[source,pascal]
+----
+type
+  EIpfFormat = class(Exception);   // message names section + offset
+
+  TIpfCursor = record
+    Data: string;       // the whole file (shared, reference-counted)
+    Pos: Int;
+    Limit: Int;         // end of the current section, <= Length(Data)
+  end;
+
+function ReadByte(var C: TIpfCursor): Byte;
+function ReadWord(var C: TIpfCursor): UInt16;
+function ReadDWord(var C: TIpfCursor): UInt32;
+function ReadBytes(var C: TIpfCursor; ACount: Int): string;
+// Each raises EIpfFormat when the read would pass C.Limit.
+----
+
+A section parser receives a cursor whose `Limit` is the section end
+(from the header's size field, or the file end when there is none).
+Offsets read from the file are checked against the file length before
+use. No parser trusts a count without checking that count × element
+size fits in the remaining bytes.
+
+=== Error model
+
+* *Fatal*: bad signature (`HSP` missing), header shorter than 155
+  bytes, `version_hi` not 2 or 3. `Open` raises `EIpfFormat`.
+* *Recoverable*: a corrupt section, cell, TOC entry, or image. The
+  affected item is replaced by a placeholder (an empty page with an
+  error note, a "missing image" marker) and a warning is added to
+  `TIpfFile.Warnings`. A viewer shows what it can. `ipfdump` prints
+  the warnings and exits non-zero.
+
+== Format reference
+
+The compiler's write code is the specification for every section;
+Open Watcom's `ipfcdump` (`bld/wipfc/ipfcdump/`, plain C) is the
+existing reference *reader*, with struct layouts in `ipfcdump.h`.
+
+[cols="2,2,2,3", options="header"]
+|===
+| Section | Header field(s) | Writer (wipfc) | Reader reference (ipfcdump)
+| Header (155 bytes) | — | `ipfheader.pas` `TIpfHeader.WriteTo` | `header.c`, `IpfHeader`
+| Extended header (64 bytes) | `extOffset` | `ipfheader.pas` `TIpfExtHeader` | `header.c`, `IpfExtHeader`
+| NLS | `nlsOffset`, `nlsSize` | `nls.pas` `TNls.Write` | `nls.c`
+| Dictionary | `dictOffset`, `dictCount`, `dictSize` | `gdict.pas` | `dict.c`, `DictString`
+| TOC entries + offset table | `tocOffset`, `tocSize`, `tocOffsetOffset`, `tocCount` | `elements.pas` `TPage.Write`, `document.pas` | `toc.c`, `TocEntry`, `ExtTocEntry`
+| Cells + offset table | `cellOffsetOffset`, `cellCount` | `cell.pas` `TCell.Write` | `cells.c`, `Cell`
+| Res map (panel numbers) | `panelOffset`, `panelCount` | `document.pas` | `panel.c`
+| Name map | `nameOffset`, `nameCount` | `document.pas` (HLP only) | `panel.c`
+| Index | `indexOffset`, `indexCount`, `indexSize` | `index.pas` | `index.c`, `IndexItem`
+| ICmd index | `icmdOffset`, `icmdCount`, `icmdSize` | `index.pas` | `index.c`
+| Synonyms | referenced from index items | `index.pas` | `index.c`, `Synonym`
+| Full-text search | `searchOffset` (high bit = 16-bit records), `searchSize` | `fts.pas` | `fts.c`
+| Images | `imageOffset` | `bitmap.pas`, `btmpblk.pas`; v3 `images.pas` | `bitmap.c` (LZW `expand`)
+| Fonts | ext `fontOffset`, `fontCount` | `fonts.pas` | `fonts.c`, `FontEntry`
+| External databases | ext `dbOffset`, `dbCount`, `dbSize` | `extfiles.pas` | `extfiles.c`
+| Global names | ext `gNameOffset`, `gNameCount` | `gnames.pas` | `gnames.c`
+| String table | ext `stringsOffset`, `stringsSize` | `strings.pas` | `strings.c`
+| Child pages | ext `childPagesOffset`, `childPagesSize` | `elements.pas` `TPage.WriteChildren` | `child.c`
+| Control groups | ext `ctrlOffset`, `ctrlSize` | `controls.pas` | `controls.c`
+|===
+
+Known gaps in both references (undocumented bits such as
+`TocEntry.unknown` and escape `0x01`) are read and preserved as raw
+values, never rejected.
+
+== Data model (public API sketch)
+
+[source,pascal]
+----
+type
+  TIpfKind = (ikInf, ikHlp);
+
+  TIpfFile = class
+  public
+    // Raises EIpfFormat on a fatal header problem.
+    constructor Open(const APath: string);
+    constructor OpenFromData(const AData: string; const AName: string);
+    function Kind: TIpfKind;
+    function VersionHi: Byte;
+    function VersionLo: Byte;
+    function IsUnicode: Boolean;          // v3, or OW .UTF-8 hybrid
+    function Title: string;               // decoded to UTF-8
+    function Country: UInt16;
+    function CodePage: UInt16;            // CountryDef code page
+
+    function TocCount: Int;
+    function Toc(AIndex: Int): TTocEntry; // lazy, cached
+    function PageContent(ATocIndex: Int): TContentStream;
+
+    function FindByRes(ARes: UInt16; var ATocIndex: Int): Boolean;
+    function FindByName(const AName: string; var ATocIndex: Int): Boolean;
+
+    function IndexCount: Int;
+    function IndexItem(AIndex: Int): TIndexEntry;
+    function ICmdCount: Int;
+    function ICmdItem(AIndex: Int): TIndexEntry;
+
+    function Search(const AQuery: string): TList<TSearchHit>;
+
+    function FontCount: Int;
+    function Font(AIndex: Int): TFontEntry;
+    function ExternalDatabase(AIndex: Int): string;   // raw stored name
+    function Image(AOffset: UInt32): TIpfImage;       // by cell offset
+    function ChildPages(ATocIndex: Int): TList<Int>;
+    function Warnings: TList<string>;
+  end;
+
+  TTocEntry = class
+  public
+    Level: Int;            // 1..6 (nestLevel)
+    Hidden: Boolean;
+    HasChildren: Boolean;
+    Extended: Boolean;
+    Title: string;         // UTF-8
+    CellIndexes: TList<UInt16>;
+    // Extended fields, present when the matching flag is set:
+    Origin, Size: TPanelGeometry;  // setPos / setSize
+    Style: UInt16;                 // setStyle
+    Group: UInt16;                 // setGroup
+    CtrlRefId: UInt16;             // setCtrl
+    NoSearch, NoPrint, Clear, Tutorial, Viewport, IsParent: Boolean;
+  end;
+----
+
+All strings handed to callers are UTF-8, whatever the file's encoding.
+Raw bytes are available for diagnostics (`ipfdump --raw`), not as the
+primary API.
+
+== Text decoding
+
+`TTextDecoder` maps stored bytes to UTF-8. It applies the reader rules
+from the v3 design:
+
+[cols="1,3", options="header"]
+|===
+| File | Decoding
+| `version_hi = 3` | UTF-8 always; CountryDef and font code pages are ignored (expected 65001). Invalid sequences → U+FFFD plus a warning.
+| `version_hi = 2`, CountryDef code page 0, and the dictionary is valid UTF-8 | Open Watcom `.UTF-8` hybrid → UTF-8.
+| `version_hi = 2`, otherwise | CountryDef code page via `TCodePage.Decode`. A font escape (`0x19`) selecting a font whose code page differs switches the decoder until the next font change. Font code page `0`/`$FFFF` means "document default".
+|===
+
+The dictionary is decoded once (lazily) with the document decoder.
+Words are stored in their decoded form *and* their raw bytes, because a
+font code page switch means the same dictionary word can be shown in a
+different encoding on a particular page. Cache decoded forms per
+(word, code page) pair.
+
+*Code-page coverage.* `common` embeds IBM437, IBM850, IBM852, and
+IBM943 today. Real-world v2.2 files also use 862 (Hebrew), 866
+(Cyrillic), 932/942 (Japanese), 949 (Korean), 950 (Traditional
+Chinese), 1250–1252 and others. Add UCM tables from ICU's data
+(`icu4c/source/data/mappings/`, e.g. `ibm-866_P100-1995.ucm`; the same
+format as the existing ones) as
+needed. An unknown code page falls back to IBM850 with a warning.
+
+== Page content model
+
+A page is the concatenation of its TOC entry's cells, in order. The
+core turns cell bytes into a *content stream*: a list of operations
+that carry meaning, not layout.
+
+[source,pascal]
+----
+type
+  TContentOp = (
+    coWord,          // Text: a dictionary word (decoded)
+    coSpace,         // explicit space ($FE)
+    coParagraph,     // $FA end of paragraph
+    coLineBreak,     // $FD
+    coCenter,        // $FB centre the current line
+    coSpacingToggle, // $FC toggle automatic inter-word spacing
+    coMargin,        // escapes 02/11/12/1C: left/right margins (kind + value)
+    coStyle,         // 04: bold/italic/underline combinations
+    coFont,          // 19: font index (0 = default)
+    coColor,         // 0D/13/14: special / foreground / background
+    coMonoBegin, coMonoEnd,       // 0B / 0C
+    coLinesBegin, coLinesEnd,     // 1A / 1B (:lines, alignment)
+    coLinkBegin, coLinkEnd,       // 05/07/10/16/1D/1F/20 ... 08
+    coHideBegin, coHideEnd,       // 17 (key) / 18
+    coImage,                      // 0E: image offset, flags, alignment
+    coImageMap,                   // 0F: hypergraphic hotspot link
+    coViewport,                   // 21: :acviewport (reported only)
+    coTutorial,                   // 15
+    coUnknownEscape               // any other escape: type + raw bytes
+  );
+
+  TContentItem = record
+    Op: TContentOp;
+    Text: string;          // coWord, coHideBegin key, link targets
+    Value: Int;            // margin, font index, colour, style bits
+    Link: TLinkTarget;     // for coLinkBegin / coImageMap
+  end;
+----
+
+Rules:
+
+* A cell byte below `$FA` is an index into the cell's local
+  dictionary, which maps to a global dictionary index. Indices at or
+  past `dictCount` are a recoverable error (placeholder word `?`).
+* *Spacing.* Automatic spacing starts *on* at the start of each page.
+  When on, consecutive words are separated by one space; `$FC` toggles
+  it (used by `:xmp`, `:lines`, `:cgraphic` and the compiler's
+  "toggle-spaced" sequences). The stream reports `coSpacingToggle`
+  as-is; the viewer applies the rule. Document this precisely in the
+  viewer design, using the compiler's `WhiteSpace`/toggle logic
+  (milestones 47, 52, 65, 75) as the reference.
+* *Escapes* are `$FF size type args…`, where `size` counts the bytes
+  after `$FF` (size byte + type + args). The parser *always* advances
+  by `size`, so an unknown or newer escape type is skipped safely and
+  reported as `coUnknownEscape`. This makes the stream
+  forward-compatible with future 3.x escapes.
+* Argument layouts per escape type follow `ipfcdump/cells.c`
+  `readEscape` and the compiler's `BuildText` methods. Where they
+  disagree, the compiler (which is tested against C++ output) wins.
+* Link targets are typed: internal TOC index (05, 07 footnote), launch
+  (10, object + data string), inform (16, res), external database
+  (1D: database index + target id string; 1F: database file), DDF
+  (20, res). Hypergraphic variants (0F) carry hotspot rectangles.
+* Escape text payloads (link ids, launch strings, viewport names) are
+  decoded with the current text decoder.
+
+== Navigation tables
+
+* *Res map*: two parallel `UInt16` arrays (panel number ascending, TOC
+  index). `FindByRes` does a binary search.
+* *Name map* (HLP only): dictionary index ascending → TOC index.
+  `FindByName` looks the name up in the dictionary first
+  (case-insensitive), then binary-searches.
+* *Global names*, *child pages* (split windows), and *control groups*
+  are exposed as lists; their meaning is for the viewer.
+* *External databases*: the core returns the stored name. Resolution
+  is a separate helper that applies the v3 cross-platform rules:
+  relative to the opening file's directory, exact match first, then a
+  case-insensitive match, accepting `\` and `/` separators. A
+  `HELPPATH`/`BOOKSHELF`-style search path can be passed in by the
+  application.
+
+== Index and search
+
+* *Index* and *ICmd* entries: level (primary/secondary), global flag,
+  optional sort key, text, TOC index, and synonym words (via the
+  synonym table offsets). Sorting for display uses the sort key when
+  present, otherwise the text, both case-insensitively.
+* *Full-text search* uses the FTS table when present. Each dictionary
+  word has a record saying which pages contain it, encoded as NONE,
+  ALL, PRESENT/ABSENT page lists, TRUNC/DBL_TRUNC bitmaps, or RLE (see
+  `fts.pas` for the exact encodings and `ipfcdump/fts.c` for a
+  decoder). The 16-bit record-size variant is selected by the high bit
+  of `searchOffset`.
+* Query tokenisation: v2.2 uses the NLS TEXT grammar table (word
+  characters) of the file. v3 uses the same table, which marks every
+  byte of a multi-byte UTF-8 character as a word character, so
+  tokenising on that table matches the dictionary. A query word
+  matches dictionary words case-insensitively; a trailing `*` matches
+  by prefix.
+* Fallback when there is no FTS table (`wipfc -s`, or a corrupt
+  table): a linear scan of every page's cells for the matched
+  dictionary indices. It is fast enough at INF sizes.
+* Pages flagged `noSearch` are excluded from results.
+
+== Images
+
+[cols="1,3", options="header"]
+|===
+| Record | Handling
+| `'bM'` (v2.2 and v3) | Parse the bitmap header and palette, then decompress the LZW blocks (the inverse of `btmpblk.pas`; `ipfcdump/bitmap.c` `expand` is a working C decoder). Produce `TIpfImage` with width, height, bits per pixel, palette, and bottom-up rows converted to top-down RGBA.
+| `'iM'` (v3) | Return format (PNG/WebP), width, height, and the payload bytes unmodified. The viewer decodes them.
+| Unknown signature | Recoverable error; a "missing image" placeholder of the size given by the `:artwork` escape, if any, else 32×32.
+|===
+
+BlaiseUI already decodes PNG (and JPEG) in its core. It has *no WebP
+decoder*. Options for the viewer design:
+
+. Implement VP8L (lossless) and VP8 (lossy) decoding in Blaise, in
+  BlaiseUI's core next to PNG. VP8L is moderate work; VP8 lossy is
+  substantial (a few thousand lines in reference implementations).
+. Support PNG only in the first viewer release, and show a placeholder
+  with the image size for WebP.
+
+Recommendation: option 2 first, then VP8L, then VP8. If WebP decoding
+looks too costly, reconsider whether v3.0 should accept WebP at all.
+Restricting the compiler to PNG is a one-line change before v3 ships,
+and very hard to undo afterwards.
+
+== Robustness and security
+
+The reader opens untrusted files, so:
+
+* every offset and count is bounds-checked (`TIpfCursor`);
+* nothing that the file references is followed recursively without a
+  depth limit (child pages, synonym chains);
+* decompression output is capped by the declared bitmap size; an LZW
+  stream that would exceed it is a recoverable error;
+* allocation sizes are capped by the remaining input, never by a
+  declared count alone;
+* launch, inform, and `:acviewport` targets are reported, never acted
+  on by the core;
+* external database names are resolved only inside configured search
+  directories, never as arbitrary absolute paths, unless the
+  application opts in.
+
+== Testing
+
+* *Round trip* (main regression suite): compile fixture `.ipf`
+  documents with wipfc in v2.2 and v3 modes, open them with the core,
+  and assert on titles, TOC structure, page content streams, index,
+  search hits, and images. Every compiler feature test can grow a
+  reader assertion over time.
+* *Golden dumps*: build Open Watcom's `ipfcdump` (plain C) once with
+  the system compiler, and compare its output with `ipfdump`'s on a
+  corpus of v2.2 files. Formatting differs, so compare a normalised
+  form (section values, not text layout), or give `ipfdump` an
+  `--ipfcdump-compat` output mode.
+* *Real-world corpus*: a directory of IBM IPFC-compiled INF files (OS/2
+  toolkit documentation, ecosystem INF files) that the user supplies
+  locally and that is not committed. A smoke test opens every file and
+  renders every page's content stream with zero fatal errors.
+* *Fuzzing*: truncate and bit-flip fixtures systematically (every
+  prefix length, random byte flips with a fixed seed). The only
+  allowed outcomes are success, `EIpfFormat` from `Open`, or warnings.
+  No crashes, hangs, or out-of-range reads.
+
+== Milestones
+
+. *R0 — module split.* PasBuild multi-module layout (`common`,
+   `compiler`, `reader`, `ipfdump`); compiler tests unchanged.
+. *R1 — header and sections directory.* `TIpfCursor`, `TIpfFile.Open`,
+   header and extended header, version/kind checks, NLS section,
+   `ipfdump --header`.
+. *R2 — dictionary, TOC, text decoding.* `TTextDecoder` (v3, OW
+   hybrid, code page), dictionary, TOC entries including extended
+   fields, `ipfdump --toc`.
+. *R3 — cells and content stream.* All control bytes and escapes,
+   unknown-escape skipping, per-font code page switching,
+   `ipfdump --page N`.
+. *R4 — navigation.* Res and name maps, global names, child pages,
+   control groups, external database list and the resolver helper.
+. *R5 — index and search.* Index, ICmd, synonyms, FTS decoding,
+   query tokenisation, linear fallback.
+. *R6 — images.* `'bM'` LZW decoder to RGBA, `'iM'` pass-through,
+   placeholders.
+. *R7 — hardening.* Fuzz suite, real-world corpus smoke test, golden
+   comparison with `ipfcdump`.
+. *R8 — viewer design.* Write the BlaiseUI viewer design (layout of
+   the content stream, spacing rules, fonts, colours, windows,
+   navigation, search UI, accessibility via BlaiseUI's semantic tree),
+   based on R1–R7.
+
+== Open questions
+
+[cols="1,3", options="header"]
+|===
+| Question | Current recommendation
+| Multi-module now, or units inside the compiler module first? | Multi-module (R0), after compiler milestone 87. Fall back to in-module units if PasBuild multi-module testing falls short.
+| WebP in v3.0 at all, given no Blaise decoder exists? | Keep it in the format and compiler; viewer shows a placeholder until a decoder exists. Revisit before tagging v3.0 (see Images).
+| Which extra code pages to embed? | Start with the code pages of the real-world corpus; add UCM tables as files appear.
+| `ipfcdump`-compatible output? | Yes, as a mode: it makes golden comparison against the C tool cheap.
+| HLP files: anything beyond opening and res lookup? | No, until there is a concrete use case.
+|===

@@ -1,0 +1,700 @@
+= wipfc — v3 Unicode / UTF-8 Implementation Plan
+:toc:
+:status: Plan — not yet started
+:design: `docs/unicode-v3-design.adoc` (revision 2)
+:baseline: `openwatcom-parity` + design commits, 518 tests green
+
+This plan turns the v3 design into milestones that an agent can carry
+out one at a time. The design document says *what* and *why*; this
+document says *where* and *how*. Read both before starting, and read
+`CLAUDE.md` for the Blaise syntax rules. Each milestone is one commit.
+
+== Ground rules
+
+* *TDD.* Write the tests first and watch them fail
+  (`~/devel/pasbuild/target/pasbuild test`), implement, watch them
+  pass, then commit. Commit message format:
+  `Milestone NN: <summary>`.
+* *v2.2 is sacred.* All 518 existing tests must pass unchanged at
+  every milestone. The only exception is Milestone 81, which fixes
+  two parity bugs; any expectation it changes must be justified
+  against the C++ in the commit message.
+* *New test units* go in `src/test/pascal/`, are added to the `uses`
+  clause of `TestRunner.pas`, and are registered with `RegisterTest`.
+* *Resource files in tests.* Tests run with the repository root as
+  the working directory, so they may read `helper/*.nls` directly
+  (e.g. `'helper/enti0000.txt'`). Tests must not depend on the
+  `WIPFC` environment variable.
+* *Clean up.* Tests write `wipfc-test-*` artefacts into the working
+  directory; delete them before `git add -A`.
+* *Progress.* After each milestone, add a bullet to `CLAUDE.md`
+  "Current status" in the existing style (what changed, divergences,
+  test count, test unit).
+* *Error codes.* `errors.pas` mirrors the C++ enum. New codes are
+  appended at the *end of their class* (immediately before
+  `ERR1_LAST`/`ERR2_LAST`/`ERR3_LAST`), so every existing code keeps
+  its C++ number. Prefer reusing an existing code where the text fits.
+
+== Milestone overview
+
+[cols="1,3,2", options="header"]
+|===
+| # | Scope | Main files
+| 81 | NLS parity fixes: entity and grammar parsing by code point (v2.2 bugs) | `nls.pas`
+| 82 | v3 mode plumbing: `-u`, version stamp, locale resolution, code page 65001 | `compiler.pas`, `document.pas`, `nls.pas`, `elements.pas`
+| 83 | UTF-8 validation, BOM stripping, `TruncateEncoded` | `codepage.pas`, `compiler.pas`, `document.pas`, `nls.pas`, `errors.pas`, writers
+| 84 | v3 text bytes end-to-end, fonts, `:i1` byte check | `fonts.pas`, `elements.pas`, tests
+| 85 | v3 NLS grammar tables, escape payload audit | `nls.pas`, `elements.pas`
+| 86 | PNG/WebP `'iM'` image records | new `images.pas`, `document.pas`
+| 87 | Documentation | `docs/`, `CLAUDE.md`, usage text
+|===
+
+The design document's milestone list is renumbered to match this
+table. Milestone 81 is new: it was found while preparing this plan.
+
+== Milestone 81 — NLS parity fixes (v2.2)
+
+Two pre-existing bugs, both caused by indexing bytes where the C++
+indexes `wchar_t` code points. Both affect v2.2 today and block v3.
+
+=== 81a. Entity files split after the first byte
+
+`TNls.LoadEntityFile` takes `Copy(Line, 0, 1)` as the character and
+`Copy(Line, 1, ...)` as the key. C++ `Nls::readEntityFile` takes
+`(*wbuffer)[0]` and `wbuffer->substr(1)`, i.e. the first *code
+point*. Every entity whose character is non-ASCII after decoding is
+therefore broken. Reproduce with `WIPFC=helper`:
+
+----
+:p.&ea. &mdash.
+----
+
+`-l en_US` reports `Undefined entity &ea.`, and `-l en_US.UTF-8`
+reports both as undefined.
+
+Fix: split after the first UTF-8 sequence.
+
+[source,pascal]
+----
+// Byte length of the UTF-8 sequence that lead byte B starts;
+// 0 when B cannot start a sequence. Put in util.pas: Milestone 83
+// reuses it.
+function Utf8SeqLen(B: Byte): Int;
+begin
+  if B < $80 then
+    Result := 1
+  else if (B >= $C2) and (B <= $DF) then
+    Result := 2
+  else if (B >= $E0) and (B <= $EF) then
+    Result := 3
+  else if (B >= $F0) and (B <= $F4) then
+    Result := 4
+  else
+    Result := 0;
+end;
+
+// In TNls.LoadEntityFile, replacing the Copy(Line, 0, 1) split:
+N := Utf8SeqLen(OrdAt(Line, 0));
+if N = 0 then
+  N := 1;
+if Length(Line) > N then
+  FEntities.Items[Copy(Line, N, Length(Line) - N)] := Copy(Line, 0, N);
+----
+
+=== 81b. Grammar ranges use bytes
+
+`TNls.ProcessGrammar` passes `OrdAt(Item, 0)` and `OrdAt(Item, 2)`
+to `AddGrammarItem`. For `jaJAUTF8.nls`'s `０-９` (or CP943 `ja_JA.nls`
+after decoding), those are UTF-8 bytes, not code points, so the DBCS
+TEXT ranges written for `ja_JA` are wrong. C++ pushes the `wchar_t`
+values. `AddGrammarItem` also appends `Chr(Byte(C))`, which must
+become a UTF-8 append of the code point.
+
+Fix: collect the item's code points first.
+
+[source,pascal]
+----
+// In TNls.ProcessGrammar, replacing the OrdAt-based dispatch:
+Cps.Clear();                       // Cps: TList<UInt32>, created once
+for C: Int32 in Item do
+  Cps.Add(UInt32(C));
+if Cps.Count >= 3 then
+  AddGrammarItem(Cps[0], Cps[2])   // 'a-z': [0] and [2], as in C++
+else if Cps.Count = 1 then
+  AddGrammarItem(Cps[0], Cps[0]);
+----
+
+In `AddGrammarItem`, build `FGrammarChars` with a UTF-8 append (copy
+`AppendUtf8` from `codepage.pas` into `util.pas` and use it from
+both places).
+
+=== Tests (`TestNlsLocale.pas`, extend)
+
+* `TestEntityFileNonAsciiFirstChar` — load `helper/enti0000.txt`
+  with a UTF-8 `TNls`; `EntityChar('&mdash.')` = `'—'` (bytes
+  `E2 80 94`); `EntityChar('&ea.')` = `'é'`.
+* `TestEntityFileCp850` — load `helper/entity.txt` through the CP850
+  converter; `EntityChar('&ea.')` = `'é'`.
+* `TestGrammarRangesAreCodePoints` — load `helper/jaJAUTF8.nls`;
+  the DBCS ranges include `$FF10`, `$FF19` (`０-９`).
+* Re-check `TestLoadNlsFileGrammarRanges`: ASCII ranges must be
+  unchanged.
+
+*Done when:* the three tests pass, all 518 tests still pass, and the
+reproduction above compiles with no undefined-entity errors.
+
+== Milestone 82 — v3 mode plumbing
+
+=== Changes
+
+`compiler.pas`::
+* Field `FUnicode: Boolean`, accessor `Unicode: Boolean`.
+* `ParseCommandLine`: add a case next to `Ord('I')`:
++
+[source,pascal]
+----
+Ord('U'), Ord('u'):
+  begin
+    if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
+    begin
+      FInfoMessage := '-u generates v3 output: UTF-8 text, version 3.0.' +
+        #10 + 'Requires an xx_YY.UTF-8 locale in nlsconf.txt.';
+      Result := 2;
+    end
+    else
+      FUnicode := True;
+  end;
+----
+* `PrintUsage`: add `-u  generate v3 output (UTF-8 text, PNG/WebP images)`
+  under Switches.
+* `Compile`: call `Doc.SetUnicodeMode(FUnicode)` immediately after
+  `Doc.SetInfMode(...)` and *before* `LoadLocalization(Doc)`.
+* `LoadLocalizationAt`: under `-u`, resolve the locale name with
+  `UnicodeLocale` (below) and pass it on. In the no-`nlsconf.txt`
+  branch, the `.nls` path becomes `<resolved>.nls` and the entity
+  file `enti0000.txt`.
++
+[source,pascal]
+----
+// 'en_US' -> 'en_US.UTF-8'; names already ending in '.UTF-8' unchanged.
+static function TCompiler.UnicodeLocale(const ALoc: string): string;
+const
+  Suffix = '.UTF-8';
+begin
+  if (Length(ALoc) >= Length(Suffix)) and
+     (Copy(ALoc, Length(ALoc) - Length(Suffix), Length(Suffix)) = Suffix) then
+    Result := ALoc
+  else
+    Result := ALoc + Suffix;
+end;
+----
+
+`nls.pas`::
+* Field `FUnicode: Boolean`; `procedure SetUnicodeMode(AValue: Boolean)`
+  and `function IsUnicode: Boolean`. `SetUnicodeMode(True)` replaces
+  `FConverter` with `CodePageForName('UTF-8')` and sets
+  `FCodePage := 65001`. The built-in defaults (`•`, `-`, `--`) are
+  already Unicode, so a v3 compile with no resource files works.
+* `SetLocalization` when `FUnicode`:
+** match only `Fields[0] = ALoc` (never the `default` row);
+** if the matched row's converter is not `utf-8`, raise
+   `Exception.Create('Locale ' + ALoc + ' is not a UTF-8 locale')`;
+** after reading the row, force `FCodePage := 65001` (country is
+   kept from the row);
+** no match: raise `Exception.Create('No nlsconf.txt entry for UTF-8 locale: ' + ALoc)`.
++
+`TCompiler.Compile` already turns exceptions into
+`Fatal Error: ...` and exit code 1. That is the "fatal error" the
+design asks for. A coded error is not needed: localization loads
+before any document element exists.
+
+`document.pas`::
+* Field `FIsUnicode`, `SetUnicodeMode(AValue)` / `IsUnicode`, mirroring
+  `SetInfMode` (`document.pas:784`). `SetUnicodeMode` calls
+  `FNls.SetUnicodeMode(AValue)` and sets `FHeader.VersionHi := 3`,
+  `FHeader.VersionLo := 0` when true (2 and 2 otherwise).
+
+`elements.pas`::
+* Add `function IsUnicode: Boolean;` to `IParseContext`, next to
+  `IsInf`. `TDocument` implements it. No test doubles implement
+  `IParseContext` today, so nothing else needs updating.
+
+=== Tests (new `TestUnicodeMode.pas`)
+
+* `TestDefaultIsVersion22` — header bytes 5..6 = `2, 2`.
+* `TestUnicodeModeStampsVersion30` — `SetUnicodeMode(True)`, write:
+  bytes 5..6 = `3, 0`, flags byte 3 = `$10`.
+* `TestUnicodeInfKeepsInfFlag` — with `SetInfMode(True)` too: flags
+  `$01`, version `3, 0`.
+* `TestUnicodeCountryDefCodePage` — NLS section bytes 8..9 (CountryDef
+  code page) = `65001` little-endian (`$E9 $FD`).
+* `TestUnicodeConverterIsIdentity` — `NlsTable().Converter().Convert('é')`
+  = `'é'` (`C3 A9`).
+* `TestParseUnicodeSwitch` (`TestCompiler.pas`) — `-u in.ipf` sets
+  `Unicode()`; `-u?` returns 2 with the info message.
+* `TestUnicodeLocaleName` — `'en_US'` → `'en_US.UTF-8'`;
+  `'ja_JA.UTF-8'` unchanged.
+* `TestUnicodeLocalizationResolvesUtf8Row` — `SetLocalization` on
+  `helper/` with `en_US.UTF-8` under unicode mode loads `•` as
+  `UlBullet(0)`, country 1, code page 65001.
+* `TestUnicodeLocalizationNoDefaultFallback` — a temp `nlsconf.txt`
+  with only a `default` row raises under unicode mode.
+* `TestUnicodeLocalizationRejectsCodePageRow` — a row `xx_YY.UTF-8`
+  naming `ibm850` raises.
+
+*Done when:* all of these pass and the 518 existing tests are
+untouched.
+
+== Milestone 83 — UTF-8 validation, BOM, truncation helper
+
+=== Validation and BOM stripping
+
+Add to `util.pas`:
+
+[source,pascal]
+----
+// Removes a leading UTF-8 byte order mark.
+function StripUtf8Bom(const S: string): string;
+begin
+  if (Length(S) >= 3) and (OrdAt(S, 0) = $EF) and
+     (OrdAt(S, 1) = $BB) and (OrdAt(S, 2) = $BF) then
+    Result := Copy(S, 3, Length(S) - 3)
+  else
+    Result := S;
+end;
+
+// Returns S with each invalid UTF-8 byte replaced by U+FFFD.
+// AFirstBad is the byte offset of the first invalid byte, or -1.
+// Rejects overlongs, surrogates, code points above U+10FFFF and
+// truncated sequences (second-byte ranges from RFC 3629).
+function SanitizeUtf8(const S: string; var AFirstBad: Int): string;
+var
+  I: Int;
+  J: Int;
+  N: Int;
+  B: Byte;
+  B1: Byte;
+  Ok: Boolean;
+begin
+  AFirstBad := -1;
+  Result := '';
+  I := 0;
+  while I < Length(S) do
+  begin
+    B := OrdAt(S, I);
+    N := Utf8SeqLen(B);
+    Ok := (N > 0) and (I + N <= Length(S));
+    if Ok and (N > 1) then
+    begin
+      B1 := OrdAt(S, I + 1);
+      if B = $E0 then
+        Ok := (B1 >= $A0) and (B1 <= $BF)
+      else if B = $ED then
+        Ok := (B1 >= $80) and (B1 <= $9F)
+      else if B = $F0 then
+        Ok := (B1 >= $90) and (B1 <= $BF)
+      else if B = $F4 then
+        Ok := (B1 >= $80) and (B1 <= $8F)
+      else
+        Ok := (B1 and $C0) = $80;
+      for J := 2 to N - 1 do
+        if (OrdAt(S, I + J) and $C0) <> $80 then
+          Ok := False;
+    end;
+    if Ok then
+    begin
+      Result := Result + Copy(S, I, N);
+      Inc(I, N);
+    end
+    else
+    begin
+      if AFirstBad < 0 then
+        AFirstBad := I;
+      Result := Result + Chr(Byte($EF)) + Chr(Byte($BF)) + Chr(Byte($BD));
+      Inc(I);
+    end;
+  end;
+end;
+----
+
+Performance note: build `Result` only when needed. Scan first, and
+return `S` unchanged when `AFirstBad` stays -1, so valid files (the
+common case) are not copied byte by byte.
+
+Wiring:
+
+* `TCodePage.Decode`: the `FIsUtf8` branch stays the identity. Do
+  *not* validate inside `Decode`: it has no file or line context, and
+  test code calls it on purpose with arbitrary bytes.
+* Add `function TDocument.DecodeInput(const AFileName, ABytes: string): string`:
+  strip the BOM; if the converter is UTF-8, sanitise, and when
+  `AFirstBad >= 0`, count the `#10` bytes before it to get the line
+  and call `RecordCodedErrorAt(ERR2_BADUTF8, AFileName, Line, 0, '')`.
+  Otherwise return `Converter().Decode(ABytes)`. Use it from
+  `TCompiler.Compile` (main input: `Doc.ParseString(Doc.DecodeInput(FInputFile,
+  Reader.ReadAll()))`), `PushImbed` (`document.pas:907`) and
+  `PushLinkFile` (`document.pas:926`). Those two currently call
+  `TFileInput.CreateDecoded(Path, Converter)`, which reads and
+  decodes inside `ipfinput.pas` with no error context. Add
+  `constructor TFileInput.CreateFromText(const APath, AText: string)`
+  (sets the file name, takes already-decoded text). Read the bytes in
+  `TDocument` (raising as today when the file cannot be opened, so the
+  search-path loop is unchanged), then push
+  `TFileInput.CreateFromText(Path, DecodeInput(Path, Bytes))`.
+* `TNls.LoadTextFile`: strip the BOM, and sanitise when the converter
+  is UTF-8 (no error report: there is no document yet; resource
+  files are ours).
+* `errors.pas`: append `ERR2_BADUTF8` just before `ERR2_LAST`,
+  text `'Invalid UTF-8 sequence replaced with U+FFFD'` (level code
+  209). This is a level-2 warning, shown at `-w2` and above.
+
+Validation applies in any UTF-8 locale, `-u` or not. That is parity:
+ICU, in the C++, substitutes U+FFFD too.
+
+=== `TCodePage.TruncateEncoded`
+
+[source,pascal]
+----
+// Cuts already-encoded bytes to at most AMax bytes. In UTF-8 mode the
+// cut never splits a sequence; in code-page mode it is a plain byte
+// cut, preserving v2.2 output exactly.
+function TCodePage.TruncateEncoded(const AEncoded: string; AMax: Int): string;
+var
+  Cut: Int;
+begin
+  if Length(AEncoded) <= AMax then
+    Exit(AEncoded);
+  Cut := AMax;
+  if FIsUtf8 then
+    while (Cut > 0) and ((OrdAt(AEncoded, Cut) and $C0) = $80) do
+      Dec(Cut);
+  Result := Copy(AEncoded, 0, Cut);
+end;
+----
+
+Route these caps through it (each site already holds the converted
+string; replace its `Copy(..., 0, Max)`):
+
+[cols="2,1,2", options="header"]
+|===
+| Site | Cap | Notes
+| `TIpfHeader.WriteTo` title (`ipfheader.pas`) | 47 |
+| `TPage.Write` TOC title (`elements.pas` ~9354) | `255 - TocBaseSize()` | error message unchanged
+| `TGDictWord.WriteWord` (`gdict.pas:148`) | 254 |
+| `TIndexItem` sort key / text (`index.pas:195–205`) | 254 / `255 - Length1` |
+| `TStringTable.Write` (`strings.pas:76`) | 254 |
+| `TExternalFiles.Write` (`extfiles.pas:140`) | 254 |
+| `TControls` button text (`controls.pas:122`) | 255 |
+| `TFontCollection.Write` face name (`fonts.pas:108`) | 32 |
+|===
+
+A converter is installed on all of these by `TDocument.Write`. Where
+`FConverter` can be `nil` (direct unit tests), keep the plain `Copy`.
+
+=== Tests (new `TestUtf8.pas`)
+
+* `SanitizeUtf8`: valid ASCII/2/3/4-byte text unchanged and
+  `AFirstBad = -1`; `$C0 $AF`, `$ED $A0 $80`, `$F4 $90 $80 $80`, a lone
+  `$80`, and a truncated `$E2 $80` each yield U+FFFD with the right
+  `AFirstBad`.
+* `StripUtf8Bom` with and without a BOM.
+* `TruncateEncoded` (UTF-8): `'aé'` (3 bytes) cut to 2 → `'a'`; `'€'`
+  cut to 1 or 2 → `''`; cut to 3 → `'€'`. Code-page converter: plain
+  cut.
+* `TestUnicodeHeaderTitleTruncatesOnBoundary` — title of 46 ASCII
+  characters + `é`: v3 header title field holds the 46 bytes followed
+  by NUL, never a lone `$C3`.
+* `TestUnicodeTocTitleTruncatesOnBoundary` — same at the TOC cap.
+* `TestUnicodeDictWordTruncatesOnBoundary` — a 253-ASCII + `é` word.
+* `TestBomStrippedFromMainInput` and
+  `TestInvalidUtf8ReportsErr2BadUtf8` (file, line).
+
+== Milestone 84 — v3 text bytes end-to-end
+
+Most v3 text output is already correct once Milestone 82 installs the
+identity converter. This milestone proves it with byte-exact tests,
+and makes the two behavioural changes.
+
+=== Changes
+
+* *Fonts* (`elements.pas` `TFont.ParseAttributes`, ~6265): in v3,
+  when `codepage=` is given with a value other than 65001, record
+  `ERR2_VALUE` with info `'codepage ignored in v3 output'`. In
+  `TDocument.AddFont` (or `TFontCollection.Write`), write 65001 as
+  the code page of every font when unicode mode is on. Dedup must use
+  the *effective* code page, so `:font facename=X size=10x8
+  codepage=850` and `codepage=437` collapse into one v3 font entry.
+* *`:i1` length* (`elements.pas` ~6613): in v3, replace
+  `CharCount(Text) > 255` with
+  `Length(Converter.Convert(Text)) > 255`. Converter access: add
+  `IParseContext.EncodedLength(const S: string): Int` (implemented by
+  `TDocument` via `FNls.Converter()`), which can also serve the
+  escape audit in Milestone 85.
+
+=== Tests (new `TestUnicodeText.pas`)
+
+Use this one source throughout:
+
+----
+:userdoc.
+:title.Café ☕ 日本
+:h1 res=1.Résumé 日本語
+:p.naïve café • 漢字
+:i1.Índice
+:euserdoc.
+----
+
+* Dictionary contains `caf\xC3\xA9` (`café`) and `\xE6\xBC\xA2\xE5\xAD\x97`
+  (`漢字`) as length-prefixed UTF-8 in v3. In v2.2 (CP850) `café` is
+  `caf\x82`, and `漢字` becomes the substitution character.
+* Header title bytes = UTF-8 of `Café ☕ 日本`.
+* TOC title bytes = UTF-8 of `Résumé 日本語`.
+* Index entry text = UTF-8 of `Índice`.
+* `TestUnicodeFontCodePageForced` and
+  `TestUnicodeFontCodePageWarning`.
+* `TestUnicodeI1ByteLimit` — 100 × `日` (300 bytes, 100 code points):
+  `ERR2_TEXTTOOLONG` in v3, no error in v2.2.
+* `TestAsciiStructureIdentical` — an ASCII-only document written in
+  both modes: same total length, same section offsets. Bytes differ
+  only at header version (5..6), CountryDef code page, grammar tables,
+  and font code pages.
+
+== Milestone 85 — v3 NLS grammar tables and escape payloads
+
+=== Grammar tables
+
+In `TNls.Write`, add a branch *before* `if FConverter.IsDBCS()`:
+
+[source,pascal]
+----
+if FUnicode then
+begin
+  // TEXT: ASCII alphanumerics (as the SBCS default) plus every byte
+  // of a valid multi-byte UTF-8 sequence: $80-$BF and $C2-$F4.
+  for I := 0 to 31 do
+    TextBits[I] := $00;
+  TextBits[6] := $FF; TextBits[7] := $C0;   // 0-9
+  TextBits[8] := $7F; TextBits[9] := $FF;   // A-Z
+  TextBits[10] := $FF; TextBits[11] := $E0;
+  TextBits[12] := $7F; TextBits[13] := $FF; // a-z
+  TextBits[14] := $FF; TextBits[15] := $E0;
+  for I := 16 to 23 do
+    TextBits[I] := $FF;                     // $80-$BF continuation
+  TextBits[24] := $3F;                      // $C2-$C7 ($C0/$C1 excluded)
+  for I := 25 to 29 do
+    TextBits[I] := $FF;                     // $C8-$EF
+  TextBits[30] := $F8;                      // $F0-$F4
+  // GRAPHIC: control characters $01-$1F only.
+  for I := 0 to 31 do
+    GraphicBits[I] := $00;
+  GraphicBits[0] := $7F;
+  GraphicBits[1] := $FF; GraphicBits[2] := $FF; GraphicBits[3] := $FF;
+  WriteSbcsGrammarDef(AOut, 1, TextBits);
+  WriteSbcsGrammarDef(AOut, 2, GraphicBits);
+end
+else if FConverter.IsDBCS() then
+  ...
+----
+
+(Bit layout: byte value `v` is table byte `v div 8`, bit
+`7 - v mod 8`, high-order bit first, matching the existing defaults.)
+
+Note: declare `I: Int` in `TNls.Write`. The existing SBCS branch
+leaves the unassigned `GraphicBits` bytes to default initialisation.
+Initialise both arrays explicitly here.
+
+=== Escape payload audit
+
+* `TLink.DoLaunch` (`elements.pas:2575`): today it truncates the
+  *Unicode* buffer to `252 - HotspotSize()` UTF-8 bytes, then
+  converts. Convert first, then `TruncateEncoded` to
+  `252 - HotspotSize()` and add the bytes with `AddByte`, mirroring
+  Milestone 77's `DoTopic`. Keep the plain byte cut for code-page
+  mode only if a v2.2 test pins it; otherwise the encoded cut is also
+  more correct for v2.2 (note it in the commit).
+* `TAcViewport.BuildText` (`elements.pas:7169`): the three length
+  bytes use `Length(FObjectName)` and friends, i.e. *Unicode* UTF-8
+  length, while the payload is added through the converter. Use
+  `ACell.EncodedLength(...)` for each length byte and for
+  `DataSize`. Cap each at 254 with `TruncateEncoded`.
+* `DoInform` carries no text. Nothing to do.
+
+=== Tests (new `TestUnicodeNls.pas`, extend `TestLink`/`TestAcViewport`)
+
+* `TestUnicodeNlsSectionShape` — NLS section is 84 bytes; offsets
+  12/48 hold the grammar headers (`36, 1, 0` / `36, 2, 0`).
+* `TestUnicodeTextBits` — assert all 32 TEXT bytes and all 32 GRAPHIC
+  bytes exactly.
+* `TestCodePageNlsUnchanged` — v2.2 NLS bytes identical to today.
+* `TestLaunchTruncatesOnBoundary` (v3, a long `data=` ending in CJK)
+  and `TestAcViewportUtf8Lengths` (`objectname='Ünïcode'`: length
+  byte = encoded length + 1).
+
+== Milestone 86 — PNG / WebP image records
+
+=== New unit `images.pas`
+
+[source,pascal]
+----
+type
+  TImageFormat = (ifUnknown, ifBmp, ifPng, ifWebP);
+
+// Detects the format from the file's magic bytes, not its extension.
+function DetectImageFormat(const AData: string): TImageFormat;
+// Reads pixel dimensions from the header chunks; False if the header
+// is missing, short or malformed. No pixel data is decoded.
+function ReadPngSize(const AData: string; var AWidth, AHeight: UInt32): Boolean;
+function ReadWebPSize(const AData: string; var AWidth, AHeight: UInt32): Boolean;
+// Writes the v3 'iM' record; returns its offset.
+function WriteImageRecord(AOut: TOutBuffer; AFormat: TImageFormat;
+  AWidth, AHeight: UInt16; const AData: string): UInt32;
+----
+
+Header layouts (all from the format specifications):
+
+[cols="1,3", options="header"]
+|===
+| Format | Bytes
+| BMP | `42 4D` (`BM`) at 0 (keep `TBitmap`'s own checks for `BA`/OS/2 variants)
+| PNG | `89 50 4E 47 0D 0A 1A 0A` at 0; `IHDR` at 12..15; width at 16, height at 20, both 32-bit *big-endian*; needs ≥ 24 bytes
+| WebP | `RIFF` at 0, `WEBP` at 8, chunk FourCC at 12; chunk data at 20
+| WebP `VP8 ` (lossy) | start code `9D 01 2A` at 23; width = LE16 at 26 `and $3FFF`; height = LE16 at 28 `and $3FFF`; needs ≥ 30 bytes
+| WebP `VP8L` (lossless) | signature `$2F` at 20; then bits LSB-first: width−1 (14 bits), height−1 (14 bits): `W = 1 + (b21 or (b22 and $3F) shl 8)`, `H = 1 + ((b22 shr 6) or b23 shl 2 or (b24 and $0F) shl 10)`; needs ≥ 25 bytes
+| WebP `VP8X` (extended) | canvas width−1 = LE24 at 24, height−1 = LE24 at 27; needs ≥ 30 bytes
+|===
+
+[source,pascal]
+----
+function ReadPngSize(const AData: string; var AWidth, AHeight: UInt32): Boolean;
+
+  function BE32(APos: Int): UInt32;
+  begin
+    Result := (UInt32(OrdAt(AData, APos)) shl 24) or
+              (UInt32(OrdAt(AData, APos + 1)) shl 16) or
+              (UInt32(OrdAt(AData, APos + 2)) shl 8) or
+              UInt32(OrdAt(AData, APos + 3));
+  end;
+
+begin
+  Result := (Length(AData) >= 24) and (Copy(AData, 12, 4) = 'IHDR');
+  if Result then
+  begin
+    AWidth := BE32(16);
+    AHeight := BE32(20);
+    Result := (AWidth > 0) and (AHeight > 0);
+  end;
+end;
+
+function WriteImageRecord(AOut: TOutBuffer; AFormat: TImageFormat;
+  AWidth, AHeight: UInt16; const AData: string): UInt32;
+begin
+  Result := UInt32(AOut.Position());
+  AOut.PutByte(Ord('i'));
+  AOut.PutByte(Ord('M'));
+  if AFormat = ifPng then
+    AOut.PutByte(1)
+  else
+    AOut.PutByte(2);
+  AOut.PutByte(0);                         // reserved
+  AOut.PutDWord(UInt32(Length(AData)));
+  AOut.PutWord(AWidth);
+  AOut.PutWord(AHeight);
+  AOut.PutString(AData);
+end;
+----
+
+(If Blaise rejects nested functions, make `BE32` a unit-level helper
+taking `AData`.)
+
+=== `TDocument.MakeBitmaps` dispatch (`document.pas:839`)
+
+Replace `TBitmap.CreateFromData(Data).Write(Buf)` with:
+
+[source,pascal]
+----
+Format := DetectImageFormat(Data);
+if (Format = ifPng) or (Format = ifWebP) then
+begin
+  if not FIsUnicode then
+    raise Exception.Create(
+      'PNG/WebP images need v3 output (-u)');
+  if Format = ifPng then
+    SizeOk := ReadPngSize(Data, W, H)
+  else
+    SizeOk := ReadWebPSize(Data, W, H);
+  if not SizeOk then
+    raise Exception.Create('Bad or truncated image header');
+  if (W > 65535) or (H > 65535) then
+    raise Exception.Create('Image larger than 65535 pixels');
+  FBitmapOffsets.Items[FBitmapNames.Items[I]] := UInt32(Buf.Position());
+  WriteImageRecord(Buf, Format, UInt16(W), UInt16(H), Data);
+end
+else
+begin
+  FBitmapOffsets.Items[FBitmapNames.Items[I]] := UInt32(Buf.Position());
+  TBitmap.CreateFromData(Data).Write(Buf);
+end;
+----
+
+Errors raised inside the search-path loop become `LastError` and are
+reported as `ERR_OPENIMG` with that message, exactly as a malformed
+BMP is today. Then, if *no* path produced an image *and* the last
+error was the v2.2 format refusal, report `ERR1_BADFMT` ("wipfc does
+not support this graphics file format") instead of `ERR_OPENIMG`:
+keep a `Refused: Boolean` alongside `LastError`. Note that the offset
+is assigned only after validation succeeds. Today it is assigned
+before `TBitmap` parses, so a failing BMP leaves a stale offset;
+match the new order for BMP too, and verify that no test depends on
+the old behaviour.
+
+=== Fixtures
+
+Check in under `src/test/resources/images/`, generated once and
+committed (document the commands in a `README` there):
+
+* `pixel.png` — 1×1 RGBA PNG (about 70 bytes).
+* `wide.png` — 300×2 PNG (checks the big-endian read past 255).
+* `lossy.webp` (VP8), `lossless.webp` (VP8L), `alpha.webp` (VP8X):
+  each 3×2. Generate with `cwebp`/`img2webp` from a PNG, or
+  hand-assemble the header bytes in the test when tools are
+  unavailable (only the header is read).
+* `truncated.png` — the first 20 bytes of `pixel.png`.
+
+Tests may also build PNG/WebP header bytes in memory: the compiler
+never decodes pixels, so a correct header followed by junk is a valid
+fixture.
+
+=== Tests (new `TestImages.pas`)
+
+* `DetectImageFormat` for each fixture, for `BM`, and for junk.
+* `ReadPngSize` / `ReadWebPSize` for each variant (exact W×H).
+* `TestUnicodePngRecord` — v3 document with `:artwork name='pixel.png'.`
+  (artwork path set to the fixtures): image section starts with
+  `'iM' 01 00`, length = file size, W/H = 1/1, payload byte-identical.
+* `TestMixedBmpAndPng` — both in one v3 document; offsets in the
+  sorted name map point at `'bM'` and `'iM'` respectively.
+* `TestV22RejectsPng` — v2.2 compile reports `ERR1_BADFMT`, offset 0.
+* `TestTruncatedPngErrors` — `ERR_OPENIMG` with the header message.
+
+== Milestone 87 — documentation
+
+* `docs/plan.adoc`: a v3 section linking the design and this plan.
+* `docs/unicode-v3-design.adoc`: status → implemented; record any
+  decisions that changed during implementation.
+* `CLAUDE.md`: milestone bullets (if not already added per
+  milestone) and the `-u` switch.
+* `PrintUsage` reviewed; `-u?` text final.
+* A short compatibility note (`docs/v3-compatibility.adoc` or a
+  README section): which viewers can read what, and the
+  `-l xx_YY.UTF-8` hybrid versus `-u`.
+
+== Risks during implementation
+
+[cols="1,3", options="header"]
+|===
+| Risk | Handling
+| Milestone 81 changes v2.2 bytes for `ja_JA` grammar ranges or non-ASCII entities | Intended (parity fix). Justify each changed expectation against `cpp/nls.cpp` in the commit.
+| Blaise quirks (`inherited` in overrides, nested functions, `for … in` over strings) | Follow `CLAUDE.md`; when a construct fails to compile, use the simplest equivalent and note it there.
+| Header title or TOC tests depend on exact offsets | Compute expected offsets from section sizes rather than hard-coding where possible.
+| WebP header variants beyond the three listed (animation `ANIM`/`ANMF`) | `VP8X` always comes first in extended files and carries the canvas size, so animation needs no special case.
+|===
