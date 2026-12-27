@@ -5653,14 +5653,14 @@ begin
       if Key = 'text' then
         FLabelText := Value
       else
-        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-        IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -5670,7 +5670,8 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
@@ -5709,7 +5710,9 @@ begin
         begin
           Child := TEndNt.Create(FContext, Self, Tok.Line, Tok.Col);
           AppendChild(Child);
-          Tok := Child.Parse(Tok);
+          // ENt has no parse() in the C++: base parseAttributes
+          // reports attributes/flags instead of skipping them.
+          Tok := inherited ParseAttributes();
           Break;
         end;
       utH1, utH2, utH3, utH4, utH5, utH6, utFn, utACViewport:
@@ -5835,11 +5838,8 @@ begin
           Tok := Child.Parse(Tok);
         end;
       else
-        begin
-          FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-            IntToStr(Tok.Line));
-          Tok := SkipAttributes();
-        end;
+        // parseBlock/parseListBlock miss: parseCleanup in the C++.
+        ParseCleanup(Tok);
     end;
   end;
   Result := Tok;

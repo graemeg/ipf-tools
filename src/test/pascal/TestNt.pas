@@ -10,11 +10,16 @@ type
   private
     function ParseBuilt(const ASource: string): TDocument;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
   published
     procedure TestNtParsesHeaderAndBody;
     procedure TestNtHeaderUsesTextAttribute;
     procedure TestNtEndsAtNextHeading;
     procedure TestNtEncodesNtLmAndEndNt;
+    procedure TestNtUnknownAttributeErrors;
+    procedure TestNtUnknownFlagErrors;
+    procedure TestEndNtAttributesError;
+    procedure TestNtUnhandledTagErrors;
   end;
 
 implementation
@@ -29,6 +34,16 @@ end;
 function TTestNt.CellByte(const ACell: TCell; AIndex: Int): Int;
 begin
   Result := OrdAt(ACell.EncodedText, AIndex);
+end;
+
+function TTestNt.HasError(const D: TDocument; const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 procedure TTestNt.TestNtParsesHeaderAndBody;
@@ -111,6 +126,58 @@ begin
        (CellByte(C, I + 2) = $1C) then
       FoundLm := True;
   AssertTrue(FoundLm);
+end;
+
+procedure TTestNt.TestNtUnknownAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':nt foo=bar. Body' + #10 +
+    ':ent.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestNt.TestNtUnknownFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':nt bogus. Body' + #10 +
+    ':ent.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestNt.TestEndNtAttributesError;
+var
+  D: TDocument;
+begin
+  // ENt has no parse() in the C++: base parseAttributes reports
+  // attributes/flags instead of silently skipping them.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':nt. Body' + #10 +
+    ':ent foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 104: '));
+end;
+
+procedure TTestNt.TestNtUnhandledTagErrors;
+var
+  D: TDocument;
+begin
+  // A block tag :nt does not parse (parseCleanup in the C++).
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':nt. Body' + #10 +
+    ':i1. Entry' + #10 +
+    ':ent.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 105: '));
 end;
 
 end.
