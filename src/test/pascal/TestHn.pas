@@ -9,6 +9,7 @@ type
   TTestHn = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
     function Head(const ADoc: TDocument): THn;
     // First index of the byte sequence APattern in ACell, or -1.
     function FindSeq(const ACell: TCell; const APattern: string): Int;
@@ -18,6 +19,10 @@ type
     procedure TestDynamicWithAbsoluteSizeErrors;
     procedure TestWrongAxisWordErrors;
     procedure TestBadUnitErrors;
+    procedure TestUnitValueTrailingJunkAccepted;
+    procedure TestUnitValueSignWraps;
+    procedure TestUnitValueDigitlessUnit;
+    procedure TestBadUnitCodedError;
     procedure TestStyleAttributesAccumulate;
     procedure TestBadStyleValueErrors;
     procedure TestViewportFlagsSetEtcFlags;
@@ -39,6 +44,17 @@ begin
   Result := TDocument.Create();
   Result.ParseString(ASource);
   Result.Build();
+end;
+
+function TTestHn.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 function TTestHn.Head(const ADoc: TDocument): THn;
@@ -154,6 +170,67 @@ begin
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestHn.TestUnitValueTrailingJunkAccepted;
+var
+  D: TDocument;
+  Hn: THn;
+begin
+  // wcstoul + *end: junk after the unit character is ignored.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 x=10cfoo width=20%junk. Heading' + #10 +
+    ':p. Body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Hn := Head(D);
+  AssertEquals(10, Int(Hn.XPos()));
+  AssertEquals(0, Hn.XPosType());
+  AssertEquals(20, Int(Hn.Width()));
+  AssertEquals(1, Hn.WidthType());
+end;
+
+procedure TTestHn.TestUnitValueSignWraps;
+var
+  D: TDocument;
+  Hn: THn;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 x=-5%. Heading' + #10 +
+    ':p. Body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Hn := Head(D);
+  AssertEquals(65531, Int(Hn.XPos()));
+  AssertEquals(1, Hn.XPosType());
+end;
+
+procedure TTestHn.TestUnitValueDigitlessUnit;
+var
+  D: TDocument;
+  Hn: THn;
+begin
+  // No digits: wcstoul leaves endptr at the first character, so
+  // 'c' is a valid unit with value 0.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 x=c. Heading' + #10 +
+    ':p. Body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Hn := Head(D);
+  AssertEquals(0, Int(Hn.XPos()));
+  AssertEquals(0, Hn.XPosType());
+end;
+
+procedure TTestHn.TestBadUnitCodedError;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 x=10q. Heading' + #10 +
+    ':p. Body.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 201: '));
 end;
 
 procedure TTestHn.TestStyleAttributesAccumulate;

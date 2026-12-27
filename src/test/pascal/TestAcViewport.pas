@@ -9,6 +9,7 @@ type
   TTestAcViewport = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
   published
     procedure TestAcViewportParsesAttributes;
@@ -16,6 +17,8 @@ type
     procedure TestAcViewportEncodesOriginAndSize;
     procedure TestAcViewportMissingIdAndNameErrors;
     procedure TestAcViewportBadUnitErrors;
+    procedure TestUnitValueSignAccepted;
+    procedure TestUnitValueCodedError;
     procedure TestAcViewportOriginOnlyFlag;
     procedure TestAcViewportSizeOnlyFlag;
     procedure TestAcViewportObjectIdNegativeWraps;
@@ -30,6 +33,17 @@ begin
   Result := TDocument.Create();
   Result.ParseString(ASource);
   Result.Build();
+end;
+
+function TTestAcViewport.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 function TTestAcViewport.CellByte(const ACell: TCell; AIndex: Int): Int;
@@ -131,6 +145,28 @@ begin
     ':acviewport objectid=1 objectname=Obj vpx=10z.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestAcViewport.TestUnitValueSignAccepted;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':acviewport objectid=1 objectname=Obj vpx=-1c.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestAcViewport.TestUnitValueCodedError;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':acviewport objectid=1 objectname=Obj vpx=5z.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 201: '));
 end;
 
 procedure TTestAcViewport.TestAcViewportOriginOnlyFlag;

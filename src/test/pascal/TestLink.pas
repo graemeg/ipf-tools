@@ -9,6 +9,7 @@ type
   TTestLink = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
     // First index of the byte sequence APattern in ACell, or -1.
     function FindSeq(const ACell: TCell; const APattern: string): Int;
   published
@@ -25,6 +26,9 @@ type
     procedure TestDependentSplitFlagsEncode;
     procedure TestBadReftypeErrors;
     procedure TestBadViewportUnitErrors;
+    procedure TestViewportUnitTrailingJunkAccepted;
+    procedure TestViewportUnitCodedError;
+    procedure TestHotspotNonNumericNoError;
     procedure TestMixedUnitsErrors;
     procedure TestWrongAxisViewportErrors;
     procedure TestSplitLinkMarksParentExtended;
@@ -42,6 +46,17 @@ begin
   Result := TDocument.Create();
   Result.ParseString(ASource);
   Result.Build();
+end;
+
+function TTestLink.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
 end;
 
 function TTestLink.FindSeq(const ACell: TCell; const APattern: string): Int;
@@ -245,6 +260,40 @@ begin
     ':p. Go :link res=10 vpx=10z. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestLink.TestViewportUnitTrailingJunkAccepted;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. Go :link res=10 vpx=12xjunk. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+end;
+
+procedure TTestLink.TestViewportUnitCodedError;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. Go :link res=10 vpx=abc. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 201: '));
+end;
+
+procedure TTestLink.TestHotspotNonNumericNoError;
+var
+  D: TDocument;
+begin
+  // Hotspots use wcstoul(value, 0, 10): no digits is 0, no error.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=10. Target' + #10 +
+    ':p. Go :link res=10 x=abc. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
 end;
 
 procedure TTestLink.TestMixedUnitsErrors;

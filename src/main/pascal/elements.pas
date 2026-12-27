@@ -1498,6 +1498,71 @@ begin
   end;
 end;
 
+// std::wcstoul( S, &end, 10 ) followed by a *end unit check, as in
+// Hn/Link/AcViewport::parseAttributes: leading whitespace and a sign
+// are accepted, the digit run may be empty (endptr then stays at
+// S[0]), junk after the unit character is ignored, and the number
+// is truncated to a word. AType: 0 = 'c', 1 = '%', 2 = 'x', 3 = 'p'.
+function WcstoulUnit(const S: string; var ANumber: UInt32;
+  var AType: Int): Boolean;
+var
+  I: Int;
+  Neg: Boolean;
+  Low: UInt64;
+  Digits: Int;
+  UnitByte: Byte;
+begin
+  Result := False;
+  ANumber := 0;
+  AType := 0;
+  I := 0;
+  Neg := False;
+  Digits := 0;
+  while (I < Length(S)) and
+        ((OrdAt(S, I) = Ord(' ')) or (OrdAt(S, I) = Ord(#9)) or
+         (OrdAt(S, I) = Ord(#10)) or (OrdAt(S, I) = Ord(#13))) do
+    Inc(I);
+  if (I < Length(S)) and
+     ((OrdAt(S, I) = Ord('+')) or (OrdAt(S, I) = Ord('-'))) then
+  begin
+    Neg := OrdAt(S, I) = Ord('-');
+    Inc(I);
+  end;
+  Low := 0;
+  while (I < Length(S)) and (OrdAt(S, I) >= Ord('0')) and
+        (OrdAt(S, I) <= Ord('9')) do
+  begin
+    Low := (Low * 10 + UInt64(OrdAt(S, I) - Ord('0'))) mod 65536;
+    Inc(I);
+    Inc(Digits);
+  end;
+  if Digits = 0 then
+  begin
+    // wcstoul leaves endptr at the start of the string.
+    if Length(S) = 0 then
+      Exit;
+    UnitByte := OrdAt(S, 0);
+  end
+  else
+  begin
+    if Neg then
+      Low := (65536 - Low) mod 65536;
+    ANumber := UInt32(UInt16(Low));
+    if I >= Length(S) then
+      Exit;
+    UnitByte := OrdAt(S, I);
+  end;
+  case UnitByte of
+    Ord('c'): AType := 0;
+    Ord('%'): AType := 1;
+    Ord('x'): AType := 2;
+    Ord('p'): AType := 3;
+  else
+    Exit;
+  end;
+  Result := True;
+end;
+
 // Intern each maximal run of word characters in a .nameit
 // expansion (e.g. 'Bar' -> one dict word). Nested entities in
 // expansions are deferred to milestone 4b.
@@ -1932,30 +1997,8 @@ end;
 
 function TLink.ParseUnitValue(const AValue: string;
   var ANumber: UInt32; var AType: Int): Boolean;
-var
-  I: Int;
 begin
-  Result := False;
-  ANumber := 0;
-  AType := 0;
-  I := 0;
-  while (I < Length(AValue)) and (OrdAt(AValue, I) >= Ord('0')) and
-        (OrdAt(AValue, I) <= Ord('9')) do
-  begin
-    ANumber := ANumber * 10 + UInt32(OrdAt(AValue, I) - Ord('0'));
-    Inc(I);
-  end;
-  if (I = 0) or (I <> Length(AValue) - 1) then
-    Exit;
-  case OrdAt(AValue, I) of
-    Ord('c'): AType := 0;
-    Ord('%'): AType := 1;
-    Ord('x'): AType := 2;
-    Ord('p'): AType := 3;
-  else
-    Exit;
-  end;
-  Result := True;
+  Result := WcstoulUnit(AValue, ANumber, AType);
 end;
 
 function TLink.HotspotDefined(AHypergraphic: Boolean): Boolean;
@@ -2027,12 +2070,8 @@ begin
           FContext.AddToDict(FRefId);
       end
       else if Key = 'res' then
-      begin
-        if ParseUInt(Value, Number) then
-          FRes := UInt16(Number)
-        else
-          FContext.RecordError('Bad res value at line ' + IntToStr(Tok.Line));
-      end
+        // wcstoul(value, 0, 10) truncated to a word, as in the C++.
+        FRes := WcstoulWord(Value)
       else if (Key = 'database') or (Key = 'db') then
       begin
         FDatabase := Value;
@@ -2047,11 +2086,7 @@ begin
       else if Key = 'group' then
       begin
         FDoGroup := True;
-        if ParseUInt(Value, Number) then
-          FGroup := UInt16(Number)
-        else
-          FContext.RecordError('Bad group value at line ' +
-            IntToStr(Tok.Line));
+        FGroup := WcstoulWord(Value);
       end
       else if Key = 'vpx' then
       begin
@@ -2073,14 +2108,14 @@ begin
           FXPos := 2;
         end
         else if (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FXPos := UInt16(Number);
           FXPosType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if DX and (FXPosType = 4) and (FWidthType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -2104,14 +2139,14 @@ begin
           FYPos := 8;
         end
         else if (Value = 'left') or (Value = 'right') then
-          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FYPos := UInt16(Number);
           FYPosType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if DY and (FYPosType = 4) and (FHeightType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -2121,14 +2156,14 @@ begin
         DX := True;
         if (Value = 'left') or (Value = 'center') or (Value = 'right') or
            (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FWidth := UInt16(Number);
           FWidthType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -2138,48 +2173,36 @@ begin
         DY := True;
         if (Value = 'left') or (Value = 'center') or (Value = 'right') or
            (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FHeight := UInt16(Number);
           FHeightType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'x' then
       begin
         FHypergraphic := True;
-        if ParseUInt(Value, Number) then
-          FHotX := UInt16(Number)
-        else
-          FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line));
+        FHotX := WcstoulWord(Value);
       end
       else if Key = 'y' then
       begin
         FHypergraphic := True;
-        if ParseUInt(Value, Number) then
-          FHotY := UInt16(Number)
-        else
-          FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line));
+        FHotY := WcstoulWord(Value);
       end
       else if Key = 'cx' then
       begin
         FHypergraphic := True;
-        if ParseUInt(Value, Number) then
-          FHotCx := UInt16(Number)
-        else
-          FContext.RecordError('Bad cx value at line ' + IntToStr(Tok.Line));
+        FHotCx := WcstoulWord(Value);
       end
       else if Key = 'cy' then
       begin
         FHypergraphic := True;
-        if ParseUInt(Value, Number) then
-          FHotCy := UInt16(Number)
-        else
-          FContext.RecordError('Bad cy value at line ' + IntToStr(Tok.Line));
+        FHotCy := WcstoulWord(Value);
       end
       else if Key = 'titlebar' then
       begin
@@ -2905,30 +2928,8 @@ end;
 
 function THn.ParseUnitValue(const AValue: string;
   var ANumber: UInt32; var AType: Int): Boolean;
-var
-  I: Int;
 begin
-  Result := False;
-  ANumber := 0;
-  AType := 0;
-  I := 0;
-  while (I < Length(AValue)) and (OrdAt(AValue, I) >= Ord('0')) and
-        (OrdAt(AValue, I) <= Ord('9')) do
-  begin
-    ANumber := ANumber * 10 + UInt32(OrdAt(AValue, I) - Ord('0'));
-    Inc(I);
-  end;
-  if (I = 0) or (I <> Length(AValue) - 1) then
-    Exit;
-  case OrdAt(AValue, I) of
-    Ord('c'): AType := 0;
-    Ord('%'): AType := 1;
-    Ord('x'): AType := 2;
-    Ord('p'): AType := 3;
-  else
-    Exit;
-  end;
-  Result := True;
+  Result := WcstoulUnit(AValue, ANumber, AType);
 end;
 
 function THn.ParseAttributes: TToken;
@@ -2999,14 +3000,14 @@ begin
           FXPos := 2;
         end
         else if (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FXPos := UInt16(Number);
           FXPosType := ValueType;
         end
         else
-          FContext.RecordError('Bad x value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if DX and (FXPosType = 4) and (FWidthType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -3030,14 +3031,14 @@ begin
           FYPos := 8;
         end
         else if (Value = 'left') or (Value = 'right') then
-          FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FYPos := UInt16(Number);
           FYPosType := ValueType;
         end
         else
-          FContext.RecordError('Bad y value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if DY and (FYPosType = 4) and (FHeightType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -3047,14 +3048,14 @@ begin
         FExtended := True;
         if (Value = 'left') or (Value = 'center') or (Value = 'right') or
            (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad width value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FWidth := UInt16(Number);
           FWidthType := ValueType;
         end
         else
-          FContext.RecordError('Bad width value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -3064,24 +3065,21 @@ begin
         FExtended := True;
         if (Value = 'left') or (Value = 'center') or (Value = 'right') or
            (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad height value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FHeight := UInt16(Number);
           FHeightType := ValueType;
         end
         else
-          FContext.RecordError('Bad height value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
       else if Key = 'group' then
       begin
         FExtended := True;
-        if ParseUInt(Value, Number) then
-          FGroup := UInt16(Number)
-        else
-          FContext.RecordError('Bad group value at line ' + IntToStr(Tok.Line));
+        FGroup := WcstoulWord(Value);
       end
       else if Key = 'titlebar' then
       begin
@@ -6751,30 +6749,8 @@ end;
 
 function TAcViewport.ParseUnitValue(const AValue: string;
   var ANumber: UInt32; var AType: Int): Boolean;
-var
-  I: Int;
 begin
-  Result := False;
-  ANumber := 0;
-  AType := 0;
-  I := 0;
-  while (I < Length(AValue)) and (OrdAt(AValue, I) >= Ord('0')) and
-        (OrdAt(AValue, I) <= Ord('9')) do
-  begin
-    ANumber := ANumber * 10 + UInt32(OrdAt(AValue, I) - Ord('0'));
-    Inc(I);
-  end;
-  if (I = 0) or (I <> Length(AValue) - 1) then
-    Exit;
-  case OrdAt(AValue, I) of
-    Ord('c'): AType := 0;
-    Ord('%'): AType := 1;
-    Ord('x'): AType := 2;
-    Ord('p'): AType := 3;
-  else
-    Exit;
-  end;
-  Result := True;
+  Result := WcstoulUnit(AValue, ANumber, AType);
 end;
 
 function TAcViewport.ParseAttributes: TToken;
@@ -6843,14 +6819,14 @@ begin
           FXPos := 2;
         end
         else if (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FXPos := UInt16(Number);
           FXPosType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpx value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if DX and (FXPosType = 4) and (FWidthType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -6874,14 +6850,14 @@ begin
           FYPos := 8;
         end
         else if (Value = 'left') or (Value = 'right') then
-          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FYPos := UInt16(Number);
           FYPosType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpy value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if DY and (FYPosType = 4) and (FHeightType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -6891,14 +6867,14 @@ begin
         DX := True;
         if (Value = 'left') or (Value = 'center') or (Value = 'right') or
            (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FWidth := UInt16(Number);
           FWidthType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpcx value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if XOrg and (FXPosType = 4) and (FWidthType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
@@ -6908,14 +6884,14 @@ begin
         DY := True;
         if (Value = 'left') or (Value = 'center') or (Value = 'right') or
            (Value = 'top') or (Value = 'bottom') then
-          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line))
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value)
         else if ParseUnitValue(Value, Number, ValueType) then
         begin
           FHeight := UInt16(Number);
           FHeightType := ValueType;
         end
         else
-          FContext.RecordError('Bad vpcy value at line ' + IntToStr(Tok.Line));
+          FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(), Tok.Line, Tok.Col, Value);
         if YOrg and (FYPosType = 4) and (FHeightType <> 1) then
           FContext.RecordCodedError(ERR3_MIXEDUNITS, Self, '');
       end
