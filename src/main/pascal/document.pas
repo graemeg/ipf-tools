@@ -36,6 +36,7 @@ type
     // -1 for legacy free-form RecordError messages.
     FErrorCodes: TList<Int32>;
     FWarningLevel: Int;
+    FHideActive: Boolean;
     FNameits: TDictionary<string, string>;
     FTitle: string;
     FHeaderCutOff: Int;
@@ -214,6 +215,8 @@ type
     function OLChars: string;
     function OlClose(ALevel: Int): string;
     function UlBullet(ALevel: Int): string;
+    function HideActive: Boolean;
+    procedure SetHideActive(AValue: Boolean);
     function AddFont(const AFaceName: string; AHeight, AWidth,
       ACodePage: UInt16): Byte;
     procedure AddIndex(AItem: TElement);
@@ -943,6 +946,16 @@ end;
 function TDocument.UlBullet(ALevel: Int): string;
 begin
   Result := FNls.UlBullet(ALevel);
+end;
+
+function TDocument.HideActive: Boolean;
+begin
+  Result := FHideActive;
+end;
+
+procedure TDocument.SetHideActive(AValue: Boolean);
+begin
+  FHideActive := AValue;
 end;
 
 function TDocument.NoteText: string;

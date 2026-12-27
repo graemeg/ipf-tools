@@ -12,6 +12,7 @@ type
     function CellByte(const ACell: TCell; AIndex: Int): Int;
     function LmStart(const ACell: TCell; ANth: Int): Int;
     function HasError(const D: TDocument; const APrefix: string): Boolean;
+    function RepeatChar(const ACh: string; ACount: Int): string;
   published
     procedure TestSimpleListParsesItems;
     procedure TestSimpleListEncoding;
@@ -29,6 +30,11 @@ type
     procedure TestXmpBlockTagCleanedUp;
     procedure TestHideEncodesKeyPhrase;
     procedure TestHideKeyPhraseConvertedToCodePage;
+    procedure TestHideNestedErrors;
+    procedure TestHideUnknownAttributeErrors;
+    procedure TestHideUnknownFlagErrors;
+    procedure TestEndHideAttributesError;
+    procedure TestHideLongKeyTruncated;
     procedure TestTopLevelSlEndsWithLineBreak;
   end;
 
@@ -78,6 +84,15 @@ begin
   for I := 0 to D.ErrorCount() - 1 do
     if Pos(APrefix, D.ErrorAt(I)) >= 0 then
       Result := True;
+end;
+
+function TTestSlXmpHide.RepeatChar(const ACh: string; ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ACh;
 end;
 
 procedure TTestSlXmpHide.TestSimpleListParsesItems;
@@ -377,6 +392,66 @@ begin
   AssertEquals(Ord('a'), CellByte(C, 4));
   AssertEquals(Ord('f'), CellByte(C, 5));
   AssertEquals($82, CellByte(C, 6));
+end;
+
+procedure TTestSlXmpHide.TestHideNestedErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide key=a. :hide key=b. x :ehide. :ehide.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 203: '));
+end;
+
+procedure TTestSlXmpHide.TestHideUnknownAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide foo=bar. x :ehide.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestSlXmpHide.TestHideUnknownFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide bogus. x :ehide.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestSlXmpHide.TestEndHideAttributesError;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide key=a. x :ehide foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 104: '));
+end;
+
+procedure TTestSlXmpHide.TestHideLongKeyTruncated;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // Keys longer than 253 encoded bytes are truncated silently.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':hide key=' + RepeatChar('a', 300) + '. x :ehide.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals(255, CellByte(C, 1));
+  AssertEquals(261, C.TextCount());
 end;
 
 procedure TTestSlXmpHide.TestTopLevelSlEndsWithLineBreak;

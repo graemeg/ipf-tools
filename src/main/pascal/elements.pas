@@ -93,6 +93,10 @@ type
     // Unordered-list bullet for a nest level (NLS ulItemId1..3,
     // cycled by level mod 3).
     function UlBullet(ALevel: Int): string;
+    // Whether a :hide is currently open (Hide's static _hide
+    // flag in the C++; :hide cannot nest).
+    function HideActive: Boolean;
+    procedure SetHideActive(AValue: Boolean);
     // Callout labels from the NLS table (defaults end in '&colon.').
     function NoteText: string;
     function WarningText: string;
@@ -581,6 +585,8 @@ type
     FKeyPhrase: string;
     function ParseAttributes: TToken; override;
   public
+    constructor Create(AContext: IParseContext; AParent: TElement;
+      ALine: Int; ACol: Int);
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
   end;
@@ -4535,6 +4541,17 @@ begin
   ACell.AddByte($0C);
 end;
 
+constructor THide.Create(AContext: IParseContext; AParent: TElement;
+  ALine: Int; ACol: Int);
+begin
+  inherited Create(AContext, AParent, ALine, ACol);
+  // Hide's constructor: nesting a :hide is ERR2_NEST.
+  if FContext.HideActive() then
+    FContext.RecordCodedError(ERR2_NEST, Self, '')
+  else
+    FContext.SetHideActive(True);
+end;
+
 function THide.ParseAttributes: TToken;
 var
   Tok: TToken;
@@ -4562,14 +4579,14 @@ begin
         FKeyPhrase := Value;
       end
       else
-        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-        IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -4579,7 +4596,8 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
@@ -4599,7 +4617,11 @@ begin
     begin
       Child := TEndHide.Create(FContext, Self, Tok.Line, Tok.Col);
       AppendChild(Child);
-      Tok := Child.Parse(Tok);
+      // EHide has its own parse() in the C++ which is just
+      // attribute reporting; parse it here (inherited from
+      // TTag, as THide overrides ParseAttributes).
+      Tok := inherited ParseAttributes();
+      FContext.SetHideActive(False);
       Break;
     end;
     if ParseInline(Tok) then
@@ -4613,14 +4635,26 @@ end;
 procedure THide.BuildText(ACell: TCell);
 var
   Start: Int;
+  Phrase: string;
+  I: Int;
 begin
   // Hide::buildText: ESC, patched size, 0x17, key phrase bytes.
+  // A key longer than 253 encoded bytes is truncated silently.
+  Phrase := FKeyPhrase;
+  while (Length(Phrase) > 0) and (ACell.EncodedLength(Phrase) > 253) do
+  begin
+    // Drop the last UTF-8 sequence (walk back over continuations).
+    I := Length(Phrase) - 1;
+    while (I > 0) and (OrdAt(Phrase, I) and $C0 = $80) do
+      Dec(I);
+    Phrase := Copy(Phrase, 0, I);
+  end;
   Start := ACell.GetPos();
-  ACell.Reserve(Length(FKeyPhrase) + 3);
+  ACell.Reserve(ACell.EncodedLength(Phrase) + 3);
   ACell.AddByte(CellEscape);
   ACell.AddByte(2);
   ACell.AddByte($17);
-  ACell.AddText(FKeyPhrase);
+  ACell.AddText(Phrase);
   ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
 end;
 
