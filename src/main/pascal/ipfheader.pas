@@ -165,8 +165,9 @@ begin
   AOut.PutDWord(ExtOffset);
   AOut.PutZeros(12);
   TitleLen := Length(ConvertText(FTitle));
-  if TitleLen > TitleSize then
-    TitleLen := TitleSize;
+  // setTitle: strncpy(TITLE_SIZE - 1) plus a NUL terminator.
+  if TitleLen > TitleSize - 1 then
+    TitleLen := TitleSize - 1;
   if TitleLen > 0 then
     AOut.PutString(Copy(ConvertText(FTitle), 0, TitleLen));
   AOut.PutZeros(TitleSize - TitleLen);

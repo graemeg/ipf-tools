@@ -9,8 +9,14 @@ type
   TTestDocument = class(TTestCase)
   private
     function ParseDoc(const ASource: string): TDocument;
+    function HasError(const D: TDocument; const APrefix: string): Boolean;
+    function RepeatChar(const ACh: string; ACount: Int): string;
   published
     procedure TestMinimalDocument;
+    procedure TestTitleAttributeErrors;
+    procedure TestTitleFlagErrors;
+    procedure TestTitlePreservesSpacing;
+    procedure TestTitleTooLongErrors;
     procedure TestHnAttributes;
     procedure TestInlineFormatting;
     procedure TestUnorderedList;
@@ -30,6 +36,26 @@ begin
   Result.ParseString(ASource);
 end;
 
+function TTestDocument.HasError(const D: TDocument;
+  const APrefix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos(APrefix, D.ErrorAt(I)) >= 0 then
+      Result := True;
+end;
+
+function TTestDocument.RepeatChar(const ACh: string; ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ACh;
+end;
+
 procedure TTestDocument.TestMinimalDocument;
 var
   D: TDocument;
@@ -47,6 +73,55 @@ begin
   AssertEquals('Heading', Hn.TitleText());
   AssertTrue(D.Dict().FindWord('Hello') <> nil);
   AssertTrue(D.Dict().FindWord('world') <> nil);
+end;
+
+procedure TTestDocument.TestTitleAttributeErrors;
+var
+  D: TDocument;
+begin
+  // Title::parse reports attributes/flags before the tag end.
+  D := ParseDoc(':userdoc.' + #10 +
+    ':title foo=bar. My Title' + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestDocument.TestTitleFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseDoc(':userdoc.' + #10 +
+    ':title bogus. My Title' + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestDocument.TestTitlePreservesSpacing;
+var
+  D: TDocument;
+begin
+  // Title text is collected verbatim on the tag's line.
+  D := ParseDoc(':userdoc.' + #10 +
+    ':title. My  Title' + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(' My  Title', D.Title());
+end;
+
+procedure TTestDocument.TestTitleTooLongErrors;
+var
+  D: TDocument;
+begin
+  // TITLE_SIZE is 48: an encoded title over 47 bytes is
+  // ERR2_TEXTTOOLONG (206), reported at Build.
+  D := ParseDoc(':userdoc.' + #10 +
+    ':title.' + RepeatChar('a', 48) + #10 +
+    ':h1. Heading' + #10 +
+    ':euserdoc.' + #10);
+  D.Build();
+  AssertTrue(HasError(D, 'Warning 206: '));
 end;
 
 procedure TTestDocument.TestHnAttributes;

@@ -39,6 +39,9 @@ type
     FHideActive: Boolean;
     FNameits: TDictionary<string, string>;
     FTitle: string;
+    FTitleSource: string;
+    FTitleLine: Int;
+    FTitleCol: Int;
     FHeaderCutOff: Int;
     FHeader: TIpfHeader;
     FExtHeader: TIpfExtHeader;
@@ -351,23 +354,34 @@ var
   Expansion: string;
   Ch: string;
 begin
-  // Both spellings are accepted: ':title. text' (TagEnd, then word
-  // tokens) and ':title text' (no dot, so the lexer stays in tag
-  // mode and the words arrive as ttFlag/ttAttribute tokens).
-  Tok := NextToken();
+  // Title::parse: attributes/flags before the tag end are errors
+  // (ERR1_ATTRNOTDEF); other tokens are ERR1_TAGSYNTAX.
   FTitle := '';
+  Tok := NextToken();
+  while Tok.Kind <> ttTagEnd do
+  begin
+    if (Tok.Kind = ttAttribute) or (Tok.Kind = ttFlag) then
+      RecordCodedErrorAt(ERR1_ATTRNOTDEF, FLexer.CurrentFileName(),
+        Tok.Line, Tok.Col, Tok.Text)
+    else if Tok.Kind = ttEnd then
+      raise Exception.Create('Unexpected end of input in tag')
+    else
+      RecordCodedErrorAt(ERR1_TAGSYNTAX, FLexer.CurrentFileName(),
+        Tok.Line, Tok.Col, Tok.Text);
+    Tok := NextToken();
+  end;
+  FTitleSource := FLexer.CurrentFileName();
+  FTitleLine := Tok.Line;
+  FTitleCol := Tok.Col;
+  // The title text is the rest of the tag's line, collected
+  // verbatim (whitespace, words, punctuation, entities).
+  Tok := NextToken();
   while (Tok.Kind <> ttEnd) and (Tok.Kind <> ttTag) do
   begin
     if (Tok.Kind = ttWhitespace) and (Pos(#10, Tok.Text) >= 0) then
       Break
-    else if (Tok.Kind = ttWord) or (Tok.Kind = ttFlag) or
-            (Tok.Kind = ttAttribute) then
-    begin
-      if FTitle <> '' then
-        FTitle := FTitle + ' ';
-      FTitle := FTitle + Tok.Text;
-    end
-    else if Tok.Kind = ttPunctuation then
+    else if (Tok.Kind = ttWord) or (Tok.Kind = ttWhitespace) or
+            (Tok.Kind = ttPunctuation) then
       FTitle := FTitle + Tok.Text
     else if Tok.Kind = ttEntity then
     begin
@@ -378,8 +392,9 @@ begin
       else
         RecordCodedErrorAt(ERR2_SYMBOL, FLexer.CurrentFileName(),
           Tok.Line, Tok.Col, Tok.Text);
-    end;
-    // ttTagEnd (the '.' form) and plain whitespace are skipped.
+    end
+    else
+      Break;
     Tok := NextToken();
   end;
   Result := Tok;
@@ -398,6 +413,9 @@ begin
   FErrorCodes.Clear();
   FNameits.Clear();
   FTitle := '';
+  FTitleSource := '';
+  FTitleLine := 0;
+  FTitleCol := 0;
   FCells.Clear();
   FResMap.Clear();
   FNameMap.Clear();
@@ -1205,6 +1223,16 @@ begin
   ClearXRefs();
   FGNames := TGNames.Create();
   FHeader.Title := FTitle;
+  // Title::build: the encoded title must fit TITLE_SIZE - 1 bytes.
+  if FNls.Converter() <> nil then
+  begin
+    if Length(FNls.Converter().Convert(FTitle)) > 47 then
+      RecordCodedErrorAt(ERR2_TEXTTOOLONG, FTitleSource, FTitleLine,
+        FTitleCol, '');
+  end
+  else if Length(FTitle) > 47 then
+    RecordCodedErrorAt(ERR2_TEXTTOOLONG, FTitleSource, FTitleLine,
+      FTitleCol, '');
   FControls := TControls.Create();
   FStrings := TStringTable.Create();
   for I := 0 to FDocProfs.Count - 1 do
