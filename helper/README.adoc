@@ -1,0 +1,21 @@
+= wipfc NLS resource files
+
+Localisation resources loaded at compile time from the directory named
+by the `WIPFC` environment variable (e.g. `WIPFC=helper`).
+
+* `nlsconf.txt` — locale table: locale, `.nls` file, entity file,
+  converter, country, code page. The first matching row (or `default`)
+  wins.
+* `xx_YY.nls` — code-page locales (CP850 for Western, CP943 for `ja_JA`).
+* `xxYYUTF8.nls` — UTF-8 locales (`xx_YY.UTF-8` rows); required by
+  v3 output (`-u`), see `docs/unicode-v3-design.adoc`.
+* `entity.txt`, `enti0932.txt`, `enti0934.txt`, `enti0938.txt` —
+  code-page entity tables; `enti0000.txt` — UTF-8 entity table.
+
+Copied unmodified from Open Watcom v2, `bld/wipfc/helper/`
+(Sybase Open Watcom Public License). The ICU `.cnv` converter files
+are not needed: this port embeds UCM tables (`src/main/pascal/ucm/`).
+
+The files are byte-exact: several are CP850/CP943-encoded, so
+`.gitattributes` marks this directory `-text` to stop line-ending
+conversion.

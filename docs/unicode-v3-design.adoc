@@ -133,8 +133,9 @@ No change to output naming or extensions.
   behaviour (UTF-8 text in a 2.2-stamped file). `-u` stays the
   single, explicit v3 switch. (Resolves revision 1's open question.)
 
-The port must ship the Open Watcom `*UTF8.nls` files, `enti0000.txt`,
-and the `.UTF-8` `nlsconf.txt` rows alongside the code-page sets.
+The Open Watcom resource set — code-page and `*UTF8.nls` files,
+all entity files, and `nlsconf.txt` with its `.UTF-8` rows — is
+shipped unmodified in `helper/` (point `WIPFC` at it).
 
 === Mode propagation
 
