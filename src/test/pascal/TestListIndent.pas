@@ -54,7 +54,7 @@ var
 begin
   // Nested :ul in :ul :li: inner items use indent 4, bullet margin 6.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -74,7 +74,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. one' + #10 +
     ':eul.' + #10 +
@@ -94,7 +94,7 @@ var
 begin
   // Indents: 1 -> 4 -> 7 (== 1 ? 4 : indent + 3).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. one' + #10 +
     ':ul.' + #10 +
@@ -118,7 +118,7 @@ var
 begin
   // :ol nested in :ul :li: OlLi uses indent 4, number margin 7.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -138,7 +138,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':sl.' + #10 +
@@ -157,7 +157,7 @@ var
 begin
   // :sl in :sl :li: nested indent is 4 (parent indent 1).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. outer' + #10 +
     ':sl.' + #10 +
@@ -177,7 +177,7 @@ begin
   // :sl children use indent + 4 when the parent indent is not 1:
   // 1 -> 4 -> 8.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. one' + #10 +
     ':sl.' + #10 +
@@ -199,7 +199,7 @@ var
 begin
   // :dl nested in :ul :li: Dt uses indent 4, Dd uses 4 + tsize.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':dl.' + #10 +
@@ -220,7 +220,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':parml.' + #10 +
@@ -239,7 +239,7 @@ var
 begin
   // :lp directly in :ul uses indent + 2 (Ul::parse).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':lp. lead' + #10 +
     ':eul.' + #10 +
@@ -255,7 +255,7 @@ var
 begin
   // :lp directly in :ol uses indent + 3 (Ol::parse).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':lp. lead' + #10 +
     ':eol.' + #10 +
@@ -271,7 +271,7 @@ var
 begin
   // :lp directly in :sl keeps the sl indent (Sl::parse).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':lp. lead' + #10 +
     ':esl.' + #10 +
@@ -287,7 +287,7 @@ var
 begin
   // A :ul directly inside :ul (no :li) is legal in Ul::parse.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':ul.' + #10 +
     ':li. inner' + #10 +
@@ -305,7 +305,7 @@ var
 begin
   // :dl as a direct child of :ul (not inside :li) also nests.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':dl.' + #10 +
     ':dt. term' + #10 +

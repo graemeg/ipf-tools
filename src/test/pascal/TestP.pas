@@ -50,7 +50,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. text' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -64,7 +64,7 @@ var
 begin
   // P takes no attributes: base parseAttributes reports ERR1_NOATTR.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p foo=bar. text' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 104: '));
@@ -75,7 +75,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p bogus. text' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 104: '));
@@ -92,7 +92,7 @@ begin
   // OlLi::parse maps :lp to a P child (the TLp direct-child path
   // in :ol is unreachable, as in the C++).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':lp. more' + #10 +
@@ -119,7 +119,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':lp foo=bar. more' + #10 +
@@ -137,7 +137,7 @@ var
   FoundP: Boolean;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':lp. more :hp1. bold :ehp1. text' + #10 +

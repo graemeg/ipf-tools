@@ -55,7 +55,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Hello world.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -71,7 +71,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Hello world.' + #10 +
     ':euserdoc.' + #10);
   C := D.CellAt(0);
@@ -100,7 +100,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. text' + #10 +
     ':euserdoc.' + #10);
   AssertEquals($FA, CellByte(D.CellAt(0), 0));
@@ -112,7 +112,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp1. bold :ehp1. text' + #10 +
     ':euserdoc.' + #10);
   C := D.CellAt(0);
@@ -165,7 +165,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link res=99. here :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -176,7 +176,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(1, D.CellCount());
   AssertEquals(1, D.CellAt(0).TextCount());
@@ -189,7 +189,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -219,7 +219,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':title.My Title' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Hello' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
@@ -230,19 +230,19 @@ begin
   AssertEquals(Ord('P'), OrdAt(Data, 2));
   AssertEquals(155, D.Header().Size());
   AssertEquals(1, Int(D.Header().TocCount));
-  AssertEquals(155, Int(D.Header().TocOffset));
-  AssertEquals(167, Int(D.Header().TocOffsetOffset));
+  AssertEquals(159, Int(D.Header().TocOffset));
+  AssertEquals(171, Int(D.Header().TocOffsetOffset));
   AssertEquals(1, Int(D.Header().CellCount));
   AssertTrue(D.Header().CellOffsetOffset <> 0);
   AssertTrue(D.Header().ExtOffset <> 0);
-  // TOC entry at offset 155: hdrsize (3 + 2*cellCount + title len),
+  // TOC entry at offset 159: hdrsize (3 + 2*cellCount + title len),
   // flags (nestLevel 1), cellCount 1.
-  AssertEquals(12, OrdAt(Data, 155));
-  AssertEquals(1, OrdAt(Data, 156));
-  AssertEquals(1, OrdAt(Data, 157));
+  AssertEquals(12, OrdAt(Data, 159));
+  AssertEquals(1, OrdAt(Data, 160));
+  AssertEquals(1, OrdAt(Data, 161));
   // Title text follows the cell-index word.
-  AssertEquals(Ord('H'), OrdAt(Data, 160));
-  AssertEquals(Ord('e'), OrdAt(Data, 161));
+  AssertEquals(Ord('H'), OrdAt(Data, 164));
+  AssertEquals(Ord('e'), OrdAt(Data, 165));
 end;
 
 procedure TTestBuildWrite.TestWriteSetsNlsHeader;
@@ -251,7 +251,7 @@ var
   Buf: TOutBuffer;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
   D.Write(Buf);
@@ -265,9 +265,9 @@ var
   Buf: TOutBuffer;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Alpha' + #10 +
+    ':h1 res=1. Alpha' + #10 +
     ':p. common word' + #10 +
-    ':h1. Beta' + #10 +
+    ':h1 res=2. Beta' + #10 +
     ':p. common other' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
@@ -288,7 +288,7 @@ begin
   D := TDocument.Create();
   D.SetSearchable(False);
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   D.Build();
   Buf := TOutBuffer.Create();
@@ -303,7 +303,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link database="other.hlp" refid=TARGET. here :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -324,7 +324,7 @@ var
   Buf: TOutBuffer;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link database="other.hlp" refid=TARGET. here :elink.' + #10 +
     ':p. Again :link database="other.hlp" refid=OTHER. :elink.' + #10 +
     ':euserdoc.' + #10);
@@ -359,7 +359,7 @@ var
   Data: string;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Hello world.' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
@@ -376,10 +376,10 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Top' + #10 +
-    ':h2. Mid' + #10 +
-    ':h3. Deep' + #10 +
-    ':h4. Sub' + #10 +
+    ':h1 res=1. Top' + #10 +
+    ':h2 res=2. Mid' + #10 +
+    ':h3 res=3. Deep' + #10 +
+    ':h4 res=4. Sub' + #10 +
     ':euserdoc.' + #10);
   // :h4 nests under :h3 (cut-off is 3), so the :h3 page TOC has
   // the hasChildren bit set, and the nested heading encodes into
@@ -402,7 +402,7 @@ begin
   // :title header title and the :h1 page title (TOC entry).
   D := ParseBuilt(':userdoc.' + #10 +
     ':title.Café' + #10 +
-    ':h1. Café' + #10 +
+    ':h1 res=1. Café' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -435,7 +435,7 @@ begin
   for I := 1 to 300 do
     Title := Title + 'a';
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. ' + Title + #10 +
+    ':h1 res=1. ' + Title + #10 +
     ':p. Hello' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -471,7 +471,7 @@ begin
   for I := 1 to 250 do
     Title := Title + 'a';
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. ' + Title + #10 +
+    ':h1 res=1. ' + Title + #10 +
     ':p. Hello' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
@@ -501,7 +501,7 @@ begin
   for I := 1 to 200 do
     Title := Title + 'é';
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. ' + Title + #10 +
+    ':h1 res=1. ' + Title + #10 +
     ':p. Hello' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
@@ -525,7 +525,7 @@ var
 begin
   // Each .br adds one byte; 65000 breaks push the cell past the
   // 64000-byte textFull() cap (Cell::textFull / ERR1_LARGEPAGE).
-  Source := ':userdoc.' + #10 + ':h1. Heading' + #10 + ':p. Start' + #10;
+  Source := ':userdoc.' + #10 + ':h1 res=1. Heading' + #10 + ':p. Start' + #10;
   for I := 1 to 65000 do
     Source := Source + '.br' + #10;
   Source := Source + ':euserdoc.' + #10;

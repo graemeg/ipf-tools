@@ -106,7 +106,7 @@ var
   Pd: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -129,7 +129,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -162,7 +162,7 @@ var
   Note: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':note. text' + #10 +
     ':p. after' + #10 +
     ':euserdoc.' + #10);
@@ -186,7 +186,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':note. text' + #10 +
     ':p. after' + #10 +
     ':euserdoc.' + #10);
@@ -207,7 +207,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':caution. careful :ecaution.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -225,7 +225,7 @@ var
   Note: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':note text=Remark. hello' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -240,7 +240,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':warning. careful :ewarning.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -272,7 +272,7 @@ begin
   // Warning::parse takes block content as children, not as
   // siblings of the warning.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':warning. careful :p. body :ewarning.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -291,7 +291,7 @@ var
   Warning: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':warning. careful :ul. :li. one :eul. :ewarning.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -310,8 +310,8 @@ begin
   // H1..H6 inside a warning go through parseCleanup
   // (ERR1_TAGCONTEXT); the following word stays inline.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
-    ':warning. careful :h1. Inside :ewarning.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':warning. careful :h1 res=2. Inside :ewarning.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(1, D.ErrorCount());
   Warning := D.PageAt(0).Head.ChildAt(0);
@@ -325,7 +325,7 @@ var
   Caution: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':caution. careful :p. body :ecaution.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -343,7 +343,7 @@ begin
   // EWarning has no parse() in the C++, so Tag::parseAttributes
   // reports attributes instead of skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':warning. careful :ewarning foo=bar.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -354,7 +354,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':caution. careful :ecaution foo=bar.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -365,7 +365,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':warning. careful :ewarning global.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -377,7 +377,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':lines align=center. row :elines.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -401,7 +401,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':lines align=justify. row :elines.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 201: '));
@@ -412,7 +412,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':lines foo=bar. row :elines.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
@@ -423,7 +423,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':lines bogus. row :elines.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
@@ -436,7 +436,7 @@ begin
   // ELines has no parse() in the C++: base parseAttributes
   // reports attributes/flags instead of silently skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':lines. row :elines foo=bar.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 104: '));
@@ -449,7 +449,7 @@ begin
   // A block tag inside :lines is parseCleanup'd in the C++
   // (ERR1_TAGCONTEXT) and scanning continues to :elines.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':lines. row :p. para :elines.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 105: '));
@@ -461,7 +461,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml break=none.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -476,7 +476,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml break=sideways.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -489,7 +489,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml foo=bar.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -502,7 +502,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml bogus.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -517,7 +517,7 @@ var
 begin
   // wcstoul('abc') is 0 with no error in the C++.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml tsize=abc break=none.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -535,7 +535,7 @@ var
 begin
   // tsize is truncated to a byte: 300 -> 44, so Pd margin is 45.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml tsize=300 break=none.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -550,7 +550,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':pd. stray' + #10 +
     ':pt. param :pd. desc' + #10 +
@@ -564,7 +564,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':pt. param :pd. desc' + #10 +
     ':eparml foo=bar.' + #10 +
@@ -577,7 +577,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':li. stray' + #10 +
     ':pt. param :pd. desc' + #10 +
@@ -596,7 +596,7 @@ begin
   // A :sl inside :parml is created with nest level 0, so it
   // gets its own trailing BrCmd before :eparml's.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':sl.' + #10 +
     ':li. one' + #10 +
@@ -619,7 +619,7 @@ var
 begin
   // break=fit: term 'longterm' (8 >= tsize 5) breaks to a new line.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml tsize=5 break=fit.' + #10 +
     ':pt. longterm :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -636,7 +636,7 @@ var
 begin
   // break=fit: term 'ab' (2 < tsize 5) stays on the same line.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml tsize=5 break=fit.' + #10 +
     ':pt. ab :pd. desc' + #10 +
     ':eparml.' + #10 +
@@ -654,7 +654,7 @@ var
 begin
   // compact applies only after the first :pt (notFirst).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml compact.' + #10 +
     ':pt. one :pd. desc' + #10 +
     ':pt. two :pd. desc' + #10 +

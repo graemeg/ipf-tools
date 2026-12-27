@@ -70,7 +70,7 @@ begin
   // :ol nested in :ul :li has nest level 0 in the C++ (Ul::parse
   // passes 0), so items are numbered, not lettered.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -95,7 +95,7 @@ var
   Li: TOlLi;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':ol.' + #10 +
     ':li. inner' + #10 +
@@ -118,7 +118,7 @@ begin
   // :ul nested in :ol :li has nest level 0 in the C++ (Ol::parse
   // passes 0), so the bullet is ulItemId1 ('•'), not ulItemId2.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -136,7 +136,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':ul.' + #10 +
     ':li. inner' + #10 +
@@ -154,7 +154,7 @@ var
 begin
   // :ul in :ul stays _nestLevel + 1: bullet cycles to '-'.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -176,7 +176,7 @@ var
 begin
   // :ol in :ol stays _nestLevel + 1: odd level letters.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -203,7 +203,7 @@ var
 begin
   // Sl::parse passes _nestLevel + 1 for every child.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -226,7 +226,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -248,7 +248,7 @@ begin
   // :sl at nest level 0 appends a TBrCmd after :esl, like the
   // top-level :ul after :eul: two line breaks in the cell.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':sl.' + #10 +
@@ -265,7 +265,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -283,7 +283,7 @@ var
 begin
   // Dl::parse passes nest level 0 for a direct :sl child.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':sl.' + #10 +
     ':li. step' + #10 +
@@ -300,7 +300,7 @@ var
 begin
   // Parml::parse passes nest level 0 for a direct :sl child.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':parml.' + #10 +
     ':sl.' + #10 +
     ':li. step' + #10 +
@@ -318,7 +318,7 @@ begin
   // :dl in :ul stays _nestLevel + 1 (only Ol/Sl reset to 0);
   // the nested :dl has no end-tag break, only the outer :ul.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':dl.' + #10 +

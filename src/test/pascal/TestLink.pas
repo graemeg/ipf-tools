@@ -148,7 +148,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link database="other.hlp" refid=FOO x=1 y=2 cx=3 cy=4. ' +
     'here :elink.' + #10 +
     ':euserdoc.' + #10);
@@ -168,7 +168,7 @@ begin
   // 260-byte refid, no hotspot: the encoded refid is capped at
   // 255 - 4 (ESC, size, type, db index) = 251 bytes.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link database="other.hlp" refid=' +
     RepeatChar('A', 260) + '. here :elink.' + #10 +
     ':euserdoc.' + #10);
@@ -185,7 +185,7 @@ begin
   // Hypergraphic escapes carry an extra type byte, so the cap
   // is 255 - 5 - 8 (hotspot) = 242 bytes.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link database="other.hlp" refid=' +
     RepeatChar('A', 260) +
     ' x=1 y=2 cx=3 cy=4. here :elink.' + #10 +
@@ -206,7 +206,7 @@ begin
   // 'A's are dropped; a UTF-8 byte-count truncation would split
   // the 'é' sequence instead.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. See :link database="other.hlp" refid=' +
     RepeatChar('A', 250) + 'é' + RepeatChar('A', 20) +
     '. here :elink.' + #10 +
@@ -222,7 +222,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link reftype=launch object=APP data=arg. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -236,7 +236,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link reftype=launch object=APP. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -247,7 +247,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link reftype=inform res=16. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -261,7 +261,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link reftype=inform. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -314,7 +314,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link reftype=weird. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -325,7 +325,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link res=10 vpx=10z. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -347,7 +347,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link res=10 vpx=abc. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 201: '));
@@ -370,12 +370,12 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link res=10 vpx=center vpcx=40x. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link res=10 vpcx=40x vpx=center. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -386,7 +386,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Root' + #10 +
+    ':h1 res=1. Root' + #10 +
     ':p. Go :link res=10 split. child :elink.' + #10 +
     ':h1 res=10. Child' + #10 +
     ':p. Child body.' + #10 +
@@ -408,7 +408,7 @@ var
   Off: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Root' + #10 +
+    ':h1 res=1. Root' + #10 +
     ':p. Go :link res=10 split. child :elink.' + #10 +
     ':h1 res=10. Child' + #10 +
     ':p. Child body.' + #10 +
@@ -452,7 +452,7 @@ begin
   // Document::write writes the child-pages table before the FTS
   // table; pin the on-disk order.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Root' + #10 +
+    ':h1 res=1. Root' + #10 +
     ':p. Go :link res=10 split. child :elink.' + #10 +
     ':h1 res=10. Child' + #10 +
     ':p. Child body.' + #10 +
@@ -471,12 +471,12 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link res=10 vpx=top. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Go :link res=10 vpcx=center. now :elink.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -504,8 +504,8 @@ begin
   D := TDocument.Create();
   D.SetInfMode(True);
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Target' + #10 +
-    ':h1. Source' + #10 +
+    ':h1 res=1. Target' + #10 +
+    ':h1 res=2. Source' + #10 +
     ':p. See :link refid=LINKREF. here :elink.' + #10 +
     ':euserdoc.' + #10);
   D.Build();

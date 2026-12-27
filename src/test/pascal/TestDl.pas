@@ -44,7 +44,7 @@ var
   Dd: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':dt. term :dd. description' + #10 +
     ':edl.' + #10 +
@@ -70,7 +70,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':dt. term :dd. description' + #10 +
     ':edl.' + #10 +
@@ -103,7 +103,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl break=all.' + #10 +
     ':dt. term :dd. description' + #10 +
     ':edl.' + #10 +
@@ -121,7 +121,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl tsize=4.' + #10 +
     ':dt. term :dd. description' + #10 +
     ':edl.' + #10 +
@@ -140,7 +140,7 @@ begin
   // compact. Byte 4 is the first term's break, byte 17 the
   // second term's.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl compact.' + #10 +
     ':dt. term :dd. description' + #10 +
     ':dt. term2 :dd. description2' + #10 +
@@ -157,7 +157,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':parml.' + #10 +
     ':pt. item' + #10 +
@@ -172,7 +172,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':dd. orphan' + #10 +
     ':edl.' + #10 +
@@ -188,7 +188,7 @@ begin
   // A nested :dl does not get the trailing break; only the
   // top-level one does, so the cell ends with exactly one.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':dt. term :dd. description' + #10 +
     ':edl.' + #10 +
@@ -206,7 +206,7 @@ begin
   // :dthd without :ddhd: C++ records DLHEADMATCH and drops the
   // :dt (and the following :dd), keeping only the header.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':dthd. Header' + #10 +
     ':dt. term :dd. description' + #10 +

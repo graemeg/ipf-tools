@@ -113,7 +113,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':badtag.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(1, D.ErrorCount());
   AssertTrue(Pos('Warning 102: ', D.ErrorAt(0)) >= 0);
@@ -130,7 +130,7 @@ begin
   for I := 1 to 300 do
     Text := Text + 'a';
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1. ' + Text + #10 +
     ':euserdoc.' + #10);
   AssertEquals(1, D.ErrorCount());

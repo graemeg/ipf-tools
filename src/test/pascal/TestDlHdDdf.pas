@@ -37,7 +37,7 @@ var
   Dl: TDl;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':dthd. Term' + #10 +
     ':ddhd. Definition' + #10 +
@@ -59,7 +59,7 @@ var
   I: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl tsize=3.' + #10 +
     ':dthd. Term' + #10 +
     ':ddhd. Definition' + #10 +
@@ -85,7 +85,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':dl.' + #10 +
     ':ddhd. Orphan' + #10 +
     ':edl.' + #10 +

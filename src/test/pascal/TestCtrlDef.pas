@@ -69,7 +69,7 @@ begin
     ':pbutton id=HELP res=100 text=Help.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC HELP".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.ButtonCount());
@@ -88,7 +88,7 @@ begin
     ':pbutton id=HELP res=100 text=Help.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC HELP".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
   D.Write(Buf);
@@ -136,7 +136,7 @@ begin
     ':pbutton id=HELP res=100 text=café.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC HELP".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   Buf := TOutBuffer.Create();
   D.Write(Buf);
@@ -155,7 +155,7 @@ begin
     ':ctrldef.' + #10 +
     ':ctrl ctrlid=COVER controls="ESC BACK" coverpage.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(0, D.ButtonCount());
@@ -173,7 +173,7 @@ begin
     ':ctrl ctrlid=MAIN controls=ESC.' + #10 +
     ':ctrl ctrlid=MAIN controls="BACK".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.GroupCount());
@@ -187,7 +187,7 @@ begin
     ':ctrldef.' + #10 +
     ':pbutton id=ESC res=1 text=Escape.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(0, D.ButtonCount());
@@ -207,7 +207,7 @@ begin
     ':ctrldef.' + #10 +
     '.im wipfc-test-ctrldef.ipf' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.ButtonCount());
@@ -222,7 +222,7 @@ begin
     ':ctrldef.' + #10 +
     '.im wipfc-test-no-such-ctrldef.ipf' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.PageCount());
@@ -237,7 +237,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':ctrldef foo=bar.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
 end;
@@ -249,7 +249,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':ctrldef.' + #10 +
     ':ectrldef foo.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
 end;
@@ -266,7 +266,7 @@ begin
     ':ctrldef.' + #10 +
     ':pbutton id=HELP res=abc text=Help.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -289,7 +289,7 @@ begin
     ':ctrldef.' + #10 +
     ':pbutton id=HELP res=12abc text=Help.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -312,7 +312,7 @@ begin
     ':ctrldef.' + #10 +
     ':pbutton id=HELP res=-1 text=Help.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -338,7 +338,7 @@ begin
     ':pbutton id=HELP res=100 text=Help.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC  HELP".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.GroupCount());
@@ -364,7 +364,7 @@ begin
     ':ctrldef.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC ".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.GroupCount());
@@ -379,7 +379,7 @@ begin
     ':ctrldef.' + #10 +
     ':ctrl ctrlid=MAIN controls="" coverpage.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(0, D.GroupCount());
@@ -397,7 +397,7 @@ begin
     ':ctrl ctrlid=MAIN controls=HELP.' + #10 +
     ':pbutton id=HELP res=100 text=Help.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.ButtonCount());
@@ -419,7 +419,7 @@ begin
     ':pbutton id=HELP res=200 text=Second.' + #10 +
     ':ctrl ctrlid=MAIN controls=HELP.' + #10 +
     ':ectrldef.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(2, D.ButtonCount());

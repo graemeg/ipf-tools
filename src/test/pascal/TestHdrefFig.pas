@@ -69,8 +69,8 @@ var
   Hdref: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=TARGET. Target' + #10 +
-    ':h1. Source' + #10 +
+    ':h1 res=1 id=TARGET. Target' + #10 +
+    ':h1 res=2. Source' + #10 +
     ':p. See :hdref refid=TARGET. more' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -90,7 +90,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. :hdref foo=bar. text' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
@@ -101,7 +101,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. :hdref bogus. text' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
@@ -114,7 +114,7 @@ begin
   // res is passed through verbatim to the generated :link, whose
   // wcstoul yields 0 with no error.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=TARGET. Target' + #10 +
+    ':h1 res=1 id=TARGET. Target' + #10 +
     ':p. :hdref res=abc refid=TARGET. text' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -129,7 +129,7 @@ begin
   // C++ emits a :link whenever res/refid is non-empty, even res=0;
   // the link then reports ERR1_NOREFID (110) at build time.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. :hdref res=0. text' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 110: '));
@@ -146,7 +146,7 @@ var
   Hdref: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. :hdref res=. text' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -162,8 +162,8 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=TARGET. Target' + #10 +
-    ':h1. Source' + #10 +
+    ':h1 res=1 id=TARGET. Target' + #10 +
+    ':h1 res=2. Source' + #10 +
     ':p. See :hdref refid=TARGET. more' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -185,7 +185,7 @@ var
   N: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     'Diagram' + #10 +
     ':efig.' + #10 +
@@ -212,7 +212,7 @@ var
   Cap: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. Caption here' + #10 +
     ':efig.' + #10 +

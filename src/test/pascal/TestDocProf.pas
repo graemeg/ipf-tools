@@ -37,7 +37,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':docprof toc=2.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(2, D.HeaderCutOff());
@@ -52,7 +52,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':docprof objectname=MyObj dll=MyDll objectinfo=Info.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -76,7 +76,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':docprof ctrlarea=none.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals($FFFF, D.CoverGroup());
@@ -88,7 +88,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':docprof ctrlarea=both.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(0, D.CoverGroup());

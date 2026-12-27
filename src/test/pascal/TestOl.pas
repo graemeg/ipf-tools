@@ -77,7 +77,7 @@ var
   Ol: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -99,7 +99,7 @@ var
   I: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -146,7 +146,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol compact.' + #10 +
     ':li. one' + #10 +
     ':eol.' + #10 +
@@ -160,7 +160,7 @@ var
 begin
   // OlLi::parse uses parseBlock, so block lists may nest in :li.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -179,7 +179,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':parml.' + #10 +
@@ -200,7 +200,7 @@ begin
   // Ul::parse passes nest level 0 for an :ol child, so items are
   // numbered and closed with '.', not lettered (milestone 79).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -229,7 +229,7 @@ begin
   // Ol::parse passes _nestLevel + 1 for an :ol child, so the inner
   // list is at nest level 1: lettered items closed with ')'.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -252,7 +252,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':bogus.' + #10 +
@@ -267,7 +267,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':eol.' + #10 +
@@ -287,7 +287,7 @@ begin
   // Ol::parse passes _compact && !needLine: the first item still
   // gets a P (END_PARAGRAPH); later items get a BrCmd.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol compact.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -311,7 +311,7 @@ begin
   // verycompact sets the compact flag for every item, first
   // included.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol verycompact.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -328,7 +328,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol foo=bar.' + #10 +
     ':li. one' + #10 +
     ':eol.' + #10 +
@@ -342,7 +342,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol bogus.' + #10 +
     ':li. one' + #10 +
     ':eol.' + #10 +
@@ -357,7 +357,7 @@ var
 begin
   // Ol::parse handles a nested :ol directly, not only inside :li.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':ol.' + #10 +
@@ -373,7 +373,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. outer' + #10 +
     ':dl.' + #10 +
@@ -390,7 +390,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':lp. more' + #10 +
@@ -406,7 +406,7 @@ begin
   // EOl has no parse() in the C++: base parseAttributes reports
   // attributes/flags instead of silently skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. one' + #10 +
     ':eol foo.' + #10 +
@@ -426,7 +426,7 @@ begin
   // Items 1..9 get LiteralWhiteSpace (TOGGLE, SPACE) before the
   // number; item 10+ gets a toggle-spaced number word instead.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':li. a' + #10 +
     ':li. b' + #10 +
@@ -463,7 +463,7 @@ begin
   // A known block tag Ol::parse does not handle is
   // ERR1_NOENDLIST (116) and the token is returned unconsumed.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ol.' + #10 +
     ':p. stray' + #10 +
     ':li. one' + #10 +

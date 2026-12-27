@@ -1179,16 +1179,21 @@ begin
         APage.SetCtrlRefId(Grp.Index());
     end;
     APage.SetTitle(Hn.TitleText());
-    if Hn.Res() <> 0 then
+    if Hn.Res() = 0 then
     begin
-      if FResMap.ContainsKey(Hn.Res()) then
-        RecordCodedError(ERR3_DUPRES, Hn, IntToStr(Int(Hn.Res())))
-      else
-      begin
-        FResMap.Items[Hn.Res()] := APageIndex;
-        FResRefs.Items[Hn.Res()] := TTocRef.Create(Hn.SourceFile(),
-          Hn.Line(), APageIndex);
-      end;
+      // Hn::buildTOC calls addRes unconditionally for HLP files;
+      // addRes throws ERR3_MISSINGRES for key 0. INF files only
+      // register when res is set.
+      if not FIsInf then
+        RecordCodedError(ERR3_MISSINGRES, Hn, '');
+    end
+    else if FResMap.ContainsKey(Hn.Res()) then
+      RecordCodedError(ERR3_DUPRES, Hn, IntToStr(Int(Hn.Res())))
+    else
+    begin
+      FResMap.Items[Hn.Res()] := APageIndex;
+      FResRefs.Items[Hn.Res()] := TTocRef.Create(Hn.SourceFile(),
+        Hn.Line(), APageIndex);
     end;
     RegisterNameOrId(Hn.Id(), APageIndex, Hn);
     RegisterNameOrId(Hn.Name(), APageIndex, Hn);

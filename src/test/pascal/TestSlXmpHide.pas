@@ -101,7 +101,7 @@ var
   Sl: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -122,7 +122,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -157,7 +157,7 @@ begin
   // Under compact the first item still gets a paragraph break
   // (needLine); only later items use a line break.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl compact.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -175,7 +175,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl verycompact.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -193,7 +193,7 @@ var
   Sl: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':lp. intro' + #10 +
     ':li. one' + #10 +
@@ -213,7 +213,7 @@ var
   Sl: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':parml.' + #10 +
     ':pt. term :pd. desc' + #10 +
@@ -234,7 +234,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl foo=bar.' + #10 +
     ':li. one' + #10 +
     ':esl.' + #10 +
@@ -247,7 +247,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl bogus.' + #10 +
     ':li. one' + #10 +
     ':esl.' + #10 +
@@ -260,7 +260,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. one' + #10 +
     ':esl foo=bar.' + #10 +
@@ -275,7 +275,7 @@ begin
   // A known block tag Sl::parse does not handle is
   // ERR1_NOENDLIST (116) and the token is returned unconsumed.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':p. stray' + #10 +
     ':li. one' + #10 +
@@ -289,7 +289,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. outer' + #10 +
     ':parml.' + #10 +
@@ -306,7 +306,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':xmp. code :exmp.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -327,7 +327,7 @@ begin
   // EXmp has no parse() in the C++, so Tag::parseAttributes
   // reports attributes instead of skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':xmp. code :exmp foo=bar.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -341,7 +341,7 @@ begin
   // A block tag inside :xmp is a parseCleanup error, but the
   // :xmp keeps scanning for :exmp and still ends monospaced.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':xmp. before :p. after :exmp.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -356,7 +356,7 @@ var
   I: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide key=secret. text :ehide.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -380,7 +380,7 @@ var
 begin
   // Default locale converter is ibm850: 'café' encodes as c a f $82.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide key=café. x :ehide.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -399,7 +399,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide key=a. :hide key=b. x :ehide. :ehide.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 203: '));
@@ -410,7 +410,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide foo=bar. x :ehide.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
@@ -421,7 +421,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide bogus. x :ehide.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
@@ -432,7 +432,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide key=a. x :ehide foo=bar.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 104: '));
@@ -445,7 +445,7 @@ var
 begin
   // Keys longer than 253 encoded bytes are truncated silently.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':hide key=' + RepeatChar('a', 300) + '. x :ehide.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -460,7 +460,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':sl.' + #10 +
     ':li. one' + #10 +
     ':esl.' + #10 +

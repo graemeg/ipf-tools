@@ -86,7 +86,7 @@ var
   Hn: THn;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=10c y=20% width=80% height=30x. Heading' + #10 +
+    ':h1 res=1 x=10c y=20% width=80% height=30x. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -108,7 +108,7 @@ var
   Hn: THn;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=left y=bottom width=50% height=25%. Heading' + #10 +
+    ':h1 res=1 x=left y=bottom width=50% height=25%. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -124,12 +124,12 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=center width=40x. Heading' + #10 +
+    ':h1 res=1 x=center width=40x. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 width=40x x=center. Heading' + #10 +
+    ':h1 res=1 width=40x x=center. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -140,17 +140,17 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=top. Heading' + #10 +
+    ':h1 res=1 x=top. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 y=left. Heading' + #10 +
+    ':h1 res=1 y=left. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 width=center. Heading' + #10 +
+    ':h1 res=1 width=center. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -161,12 +161,12 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=10z. Heading' + #10 +
+    ':h1 res=1 x=10z. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=10. Heading' + #10 +
+    ':h1 res=1 x=10. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -179,7 +179,7 @@ var
 begin
   // wcstoul + *end: junk after the unit character is ignored.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=10cfoo width=20%junk. Heading' + #10 +
+    ':h1 res=1 x=10cfoo width=20%junk. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -196,7 +196,7 @@ var
   Hn: THn;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=-5%. Heading' + #10 +
+    ':h1 res=1 x=-5%. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -213,7 +213,7 @@ begin
   // No digits: wcstoul leaves endptr at the first character, so
   // 'c' is a valid unit with value 0.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=c. Heading' + #10 +
+    ':h1 res=1 x=c. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -227,7 +227,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 x=10q. Heading' + #10 +
+    ':h1 res=1 x=10q. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 201: '));
@@ -239,7 +239,7 @@ var
   Hn: THn;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 titlebar=both scroll=both rules=sizeborder. Heading' + #10 +
+    ':h1 res=1 titlebar=both scroll=both rules=sizeborder. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -254,17 +254,17 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 titlebar=foo. Heading' + #10 +
+    ':h1 res=1 titlebar=foo. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 scroll=diagonal. Heading' + #10 +
+    ':h1 res=1 scroll=diagonal. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 rules=grid. Heading' + #10 +
+    ':h1 res=1 rules=grid. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -276,7 +276,7 @@ var
   Hn: THn;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 viewport clear nosearch noprint. Heading' + #10 +
+    ':h1 res=1 viewport clear nosearch noprint. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -292,7 +292,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 hide. Heading' + #10 +
+    ':h1 res=1 hide. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -311,7 +311,7 @@ var
   Off: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 viewport. Heading' + #10 +
+    ':h1 res=1 viewport. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -337,7 +337,7 @@ var
   Hn: THn;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 group=7. Heading' + #10 +
+    ':h1 res=1 group=7. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -351,7 +351,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 toc=2. Heading' + #10 +
+    ':h1 res=1 toc=2. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -363,7 +363,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 toc=9. Heading' + #10 +
+    ':h1 res=1 toc=9. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -374,7 +374,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 ctrlarea=page. Heading' + #10 +
+    ':h1 res=1 ctrlarea=page. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -395,7 +395,7 @@ begin
     ':pbutton id=HELP res=100 text=Help.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC HELP".' + #10 +
     ':ectrldef.' + #10 +
-    ':h1 ctrlarea=page ctrlrefid=MAIN. Heading' + #10 +
+    ':h1 res=1 ctrlarea=page ctrlrefid=MAIN. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -422,7 +422,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 ctrlarea=page ctrlrefid=NOPE. Heading' + #10 +
+    ':h1 res=1 ctrlarea=page ctrlrefid=NOPE. Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -434,7 +434,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 tutorial="Read me". Heading' + #10 +
+    ':h1 res=1 tutorial="Read me". Heading' + #10 +
     ':p. Body.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());

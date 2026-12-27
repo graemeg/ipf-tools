@@ -63,7 +63,7 @@ var
 begin
   D := ParseDoc(':userdoc.' + #10 +
     ':title.My Title' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Hello world.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(1, D.PageCount());
@@ -82,7 +82,7 @@ begin
   // Title::parse reports attributes/flags before the tag end.
   D := ParseDoc(':userdoc.' + #10 +
     ':title foo=bar. My Title' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
 end;
@@ -93,7 +93,7 @@ var
 begin
   D := ParseDoc(':userdoc.' + #10 +
     ':title bogus. My Title' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 103: '));
 end;
@@ -105,7 +105,7 @@ begin
   // Title text is collected verbatim on the tag's line.
   D := ParseDoc(':userdoc.' + #10 +
     ':title. My  Title' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(' My  Title', D.Title());
 end;
@@ -118,7 +118,7 @@ begin
   // ERR2_TEXTTOOLONG (206), reported at Build.
   D := ParseDoc(':userdoc.' + #10 +
     ':title.' + RepeatChar('a', 48) + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   D.Build();
   AssertTrue(HasError(D, 'Warning 206: '));
@@ -147,7 +147,7 @@ var
   P: TP;
 begin
   D := ParseDoc(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp1. bold :ehp1. text' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -170,7 +170,7 @@ var
   Ul: TUl;
 begin
   D := ParseDoc(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -206,7 +206,7 @@ var
 begin
   D := ParseDoc('.nameit symbol=FOO text=Bar.' + #10 +
     ':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. &FOO. more' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -218,7 +218,7 @@ var
   D: TDocument;
 begin
   D := ParseDoc(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':bogus. text' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -233,7 +233,7 @@ begin
   D := TDocument.Create();
   Raised := False;
   try
-    D.ParseString(':h1. Heading' + #10 + ':euserdoc.' + #10);
+    D.ParseString(':h1 res=2. Heading' + #10 + ':euserdoc.' + #10);
   except
     on E: Exception do
       Raised := True;
@@ -246,8 +246,8 @@ var
   D: TDocument;
 begin
   D := ParseDoc(':userdoc.' + #10 +
-    ':h1. Top' + #10 +
-    ':h2. Sub' + #10 +
+    ':h1 res=1. Top' + #10 +
+    ':h2 res=2. Sub' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(2, D.PageCount());
   AssertEquals(1, (D.PageAt(0).Head as THn).Level());
@@ -260,7 +260,7 @@ var
 begin
   D := ParseDoc(':userdoc.' + #10 +
     ':title.Doc Title' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals('Doc Title', D.Title());
 end;

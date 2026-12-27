@@ -49,7 +49,7 @@ var
   I1: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=MAIN. Heading' + #10 +
+    ':h1 res=1 id=MAIN. Heading' + #10 +
     ':i1. Apple' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -64,7 +64,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1 id=MAIN. Apple' + #10 +
     ':i2 refid=MAIN. Fruit' + #10 +
     ':euserdoc.' + #10);
@@ -161,7 +161,7 @@ var
   Data: string;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':isyn root=Apple. Apricot Banana' + #10 +
     ':i1 roots=Apple. Apple' + #10 +
     ':euserdoc.' + #10);
@@ -197,7 +197,7 @@ begin
   for I := 1 to 255 do
     Text := Text + 'A';
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1. ' + Text + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -213,7 +213,7 @@ begin
   for I := 1 to 256 do
     Text := Text + 'A';
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1. ' + Text + #10 +
     ':euserdoc.' + #10);
   // C++ I1::parse: ERR2_TEXTTOOLONG when text.size() > 255.
@@ -249,7 +249,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1 id=MAIN. Apple' + #10 +
     ':i2 refid=NOPE. Fruit' + #10 +
     ':euserdoc.' + #10);
@@ -263,7 +263,7 @@ var
   Roots: TList<string>;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1 roots=''A  B ''. Apple' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -283,7 +283,7 @@ var
   Roots: TList<string>;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1 roots=''''. Apple' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -298,7 +298,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':icmd foo=bar. DOIT' + #10 +
     ':euserdoc.' + #10);
   // C++ ICmd::parse reports ERR1_ATTRNOTDEF for attributes.
@@ -310,7 +310,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':icmd global. DOIT' + #10 +
     ':euserdoc.' + #10);
   // C++ ICmd::parse reports ERR1_ATTRNOTDEF for flags.
@@ -322,7 +322,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':isyn. Apricot Banana' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());

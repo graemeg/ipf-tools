@@ -85,7 +85,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig foo=bar.' + #10 +
     'Text' + #10 +
     ':efig.' + #10 +
@@ -98,7 +98,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap foo=bar. Caption' + #10 +
     ':efig.' + #10 +
@@ -113,7 +113,7 @@ begin
   // EFig has no parse() in the C++, so Tag::parseAttributes
   // reports attributes on :efig instead of skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     'Text' + #10 +
     ':efig foo=bar.' + #10 +
@@ -126,7 +126,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     'Text' + #10 +
     ':efig someflag.' + #10 +
@@ -143,7 +143,7 @@ begin
   // only the :p tag itself is skipped, its text stays inside
   // the figure and :efig still closes it.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':p. Hello' + #10 +
     ':efig.' + #10 +
@@ -167,7 +167,7 @@ begin
   // errors, only the inner opening tag is skipped, and the
   // following :efig closes the outer figure.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':fig.' + #10 +
     'Inner' + #10 +
@@ -188,7 +188,7 @@ var
   Fig: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':hp1. Bold :ehp1. plain' + #10 +
     ':efig.' + #10 +
@@ -211,7 +211,7 @@ begin
   // error, only the tag itself is skipped, and the surrounding
   // words stay in the caption.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. Cap :hp1. Bold :ehp1. Tail' + #10 +
     ':efig.' + #10 +
@@ -235,7 +235,7 @@ var
   Cap: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. Cap :p. Para' + #10 +
     ':efig.' + #10 +
@@ -254,7 +254,7 @@ var
   Cap: TElement;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. Cap' + #10 +
     '.br' + #10 +
@@ -272,7 +272,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. Cap' + #10 +
     '.zz' + #10 +
@@ -289,7 +289,7 @@ begin
   // :fig is LITERAL whitespace: the newline after the word is
   // a WhiteSpace node whose buildText emits LINE_BREAK.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     'Diagram' + #10 +
     ':efig.' + #10 +
@@ -318,7 +318,7 @@ begin
   // Two leading spaces at column 1: one SPACE byte, then the
   // word, then the newline LINE_BREAK (WhiteSpace::buildText).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     '  Diagram' + #10 +
     ':efig.' + #10 +
@@ -340,7 +340,7 @@ begin
   // Three leading spaces at column 1: SPACE, TOGGLE, SPACE,
   // TOGGLE (the odd remainder is toggle-wrapped).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     '   Diagram' + #10 +
     ':efig.' + #10 +
@@ -362,7 +362,7 @@ begin
   // Two spaces not at column 1: TOGGLE, SPACE, TOGGLE between
   // the two words (WhiteSpace::buildText, _col <> 1, even).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     'A  B' + #10 +
     ':efig.' + #10 +
@@ -383,7 +383,7 @@ begin
   // :figcap is LITERAL too: a newline inside the caption
   // emits LINE_BREAK.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. First' + #10 +
     'Second' + #10 +
@@ -402,7 +402,7 @@ begin
   // Two spaces between caption words (not at column 1):
   // TOGGLE, SPACE, TOGGLE.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fig.' + #10 +
     ':figcap. Caption  here' + #10 +
     ':efig.' + #10 +

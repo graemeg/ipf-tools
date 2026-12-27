@@ -86,7 +86,7 @@ begin
   // Hn::parseAttributes skips addTextToGD for id=/name= in INF
   // mode, so the id never enters the global dictionary.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=UNIQUEID. Heading' + #10 +
+    ':h1 res=1 id=UNIQUEID. Heading' + #10 +
     ':euserdoc.' + #10, True);
   AssertEquals(0, D.ErrorCount());
   AssertTrue(D.Dict().FindWord('UNIQUEID') = nil);
@@ -97,7 +97,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=UNIQUEID. Heading' + #10 +
+    ':h1 res=1 id=UNIQUEID. Heading' + #10 +
     ':euserdoc.' + #10, False);
   AssertEquals(0, D.ErrorCount());
   AssertTrue(D.Dict().FindWord('UNIQUEID') <> nil);
@@ -109,7 +109,7 @@ var
 begin
   // Hn::buildTOC registers global ids/names only for HLP files.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 global id=GLOBID. Heading' + #10 +
+    ':h1 res=1 global id=GLOBID. Heading' + #10 +
     ':euserdoc.' + #10, True);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(0, D.GNameCount());
@@ -120,7 +120,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 global id=GLOBID. Heading' + #10 +
+    ':h1 res=1 global id=GLOBID. Heading' + #10 +
     ':euserdoc.' + #10, False);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.GNameCount());
@@ -132,7 +132,7 @@ var
 begin
   // I1::parseAttributes only sets global for HLP files.
   D := WriteBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1 global. Foo' + #10 +
     ':euserdoc.' + #10, True);
   AssertEquals(0, D.ErrorCount());
@@ -144,7 +144,7 @@ var
   D: TDocument;
 begin
   D := WriteBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':i1 global. Foo' + #10 +
     ':euserdoc.' + #10, False);
   AssertEquals(0, D.ErrorCount());
@@ -157,7 +157,7 @@ var
 begin
   // Fn::parseAttributes skips addTextToGD for id= in INF mode.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':fn id=FOOTNOTE. Note text' + #10 +
     ':efn.' + #10 +
     ':euserdoc.' + #10, True);
@@ -172,8 +172,8 @@ begin
   // The name map is still built in memory for INF (only its
   // serialization is skipped), so :link refid= keeps resolving.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=TARGET. Target' + #10 +
-    ':h1. Source' + #10 +
+    ':h1 res=1 id=TARGET. Target' + #10 +
+    ':h1 res=2. Source' + #10 +
     ':p. See :link refid=TARGET. here' + #10 +
     ':euserdoc.' + #10, True);
   AssertEquals(0, D.ErrorCount());

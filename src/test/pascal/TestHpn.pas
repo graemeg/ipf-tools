@@ -52,7 +52,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp1. x :hp2. y :ehp2. z :ehp1. end' + #10 +
     ':euserdoc.' + #10);
   C := D.CellAt(0);
@@ -69,7 +69,7 @@ var
   ReopenPos: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp1. x :hp2. y :ehp2. z :ehp1. end' + #10 +
     ':euserdoc.' + #10);
   C := D.CellAt(0);
@@ -87,7 +87,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp1. x :hp2. y :ehp2. z :ehp1. end' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() > 0);
@@ -99,7 +99,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp4. red :ehp4. b :hp9. blue :ehp9. end' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -117,7 +117,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. a :hp1. x :ehp2. end' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() > 0);

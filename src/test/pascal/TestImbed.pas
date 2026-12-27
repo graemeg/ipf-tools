@@ -41,7 +41,7 @@ var
   D: TDocument;
 begin
   WriteTextFile('wipfc-test-imbed.ipf',
-    ':h1. Imbedded' + #10 + ':p. From file.' + #10);
+    ':h1 res=1. Imbedded' + #10 + ':p. From file.' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     '.im wipfc-test-imbed.ipf' + #10 +
@@ -55,12 +55,12 @@ procedure TTestImbed.TestImbedResumesMainFile;
 var
   D: TDocument;
 begin
-  WriteTextFile('wipfc-test-imbed.ipf', ':h1. Middle' + #10);
+  WriteTextFile('wipfc-test-imbed.ipf', ':h1 res=1. Middle' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Before' + #10 +
+    ':h1 res=1. Before' + #10 +
     '.im wipfc-test-imbed.ipf' + #10 +
-    ':h1. After' + #10 +
+    ':h1 res=2. After' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(3, D.PageCount());
@@ -71,9 +71,9 @@ procedure TTestImbed.TestImbedNested;
 var
   D: TDocument;
 begin
-  WriteTextFile('wipfc-test-imbed-inner.ipf', ':h1. Inner' + #10);
+  WriteTextFile('wipfc-test-imbed-inner.ipf', ':h1 res=3. Inner' + #10);
   WriteTextFile('wipfc-test-imbed-outer.ipf',
-    ':h1. Outer' + #10 + '.im wipfc-test-imbed-inner.ipf' + #10);
+    ':h1 res=4. Outer' + #10 + '.im wipfc-test-imbed-inner.ipf' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     '.im wipfc-test-imbed-outer.ipf' + #10 +
@@ -91,7 +91,7 @@ begin
   WriteTextFile('wipfc-test-imbed-words.ipf', 'imbedded' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Before' + #10 +
     '.im wipfc-test-imbed-words.ipf' + #10 +
     'After' + #10 +
@@ -109,7 +109,7 @@ var
 begin
   ForceDirectories('wipfc-test-imbed-dir');
   WriteTextFile('wipfc-test-imbed-dir' + DirectorySeparator +
-    'wipfc-test-searchpath.ipf', ':h1. From Search Path' + #10);
+    'wipfc-test-searchpath.ipf', ':h1 res=2. From Search Path' + #10);
   D := TDocument.Create();
   D.SetImbedSearchPaths('wipfc-test-imbed-dir');
   D.ParseString(':userdoc.' + #10 +
@@ -127,7 +127,7 @@ begin
   ForceDirectories('wipfc-test-imbed-empty');
   ForceDirectories('wipfc-test-imbed-dir');
   WriteTextFile('wipfc-test-imbed-dir' + DirectorySeparator +
-    'wipfc-test-searchpath.ipf', ':h1. Second Path' + #10);
+    'wipfc-test-searchpath.ipf', ':h1 res=1. Second Path' + #10);
   D := TDocument.Create();
   // ':' separator, first entry has no such file, second does.
   D.SetImbedSearchPaths('wipfc-test-imbed-empty:wipfc-test-imbed-dir');
@@ -145,7 +145,7 @@ var
 begin
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     '.im wipfc-test-no-such-file.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -159,7 +159,7 @@ begin
   // 0x82 is 'é' in the default (ibm850) converter; the imbedded
   // file is decoded MBCS->Unicode before lexing.
   WriteTextFile('wipfc-test-imbed.ipf',
-    ':h1. Caf' + Chr($82) + #10);
+    ':h1 res=2. Caf' + Chr($82) + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     '.im wipfc-test-imbed.ipf' + #10 +

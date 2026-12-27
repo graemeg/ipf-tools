@@ -57,7 +57,7 @@ var
   Vp: TAcViewport;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=5 objectname=Obj dll="Foo.dll" objectinfo=Info.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -75,7 +75,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=5 objectname=Obj dll="Foo.dll" objectinfo=Info.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -103,7 +103,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpx=left vpy=10c vpcx=50% vpcy=20x.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -130,7 +130,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport dll="Foo.dll".' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 2);
@@ -141,7 +141,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpx=10z.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -152,7 +152,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpx=-1c.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -163,7 +163,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpx=5z.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(HasError(D, 'Warning 201: '));
@@ -175,7 +175,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpx=left vpy=10c.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -192,7 +192,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpcx=50% vpcy=20x.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -211,7 +211,7 @@ begin
   // C++ uses wcstoul(value, 0, 10) truncated to a word, so
   // objectid=-1 is 65535 with no error.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=-1 objectname=Obj.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -225,7 +225,7 @@ var
 begin
   // Dynamic origin after a non-percent size: ERR3_MIXEDUNITS.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpcx=50c vpx=left.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -236,7 +236,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':acviewport objectid=1 objectname=Obj vpx=left vpcx=50c.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);

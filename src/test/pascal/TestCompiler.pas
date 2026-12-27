@@ -196,7 +196,7 @@ var
 begin
   WriteTextFile('wipfc-test-sample.ipf',
     ':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Hello world.' + #10 +
     ':euserdoc.' + #10);
   C := TCompiler.Create();
@@ -221,7 +221,7 @@ begin
   // decoded on read and re-encoded to $82 in the output.
   WriteTextFile('wipfc-test-cp850.ipf',
     ':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':p. Caf' + Chr($82) + #10 +
     ':euserdoc.' + #10);
   C := TCompiler.Create();

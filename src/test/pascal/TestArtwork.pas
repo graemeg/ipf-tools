@@ -88,7 +88,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':cgraphic.' + #10 +
     'text' + #10 +
     ':ecgraphic.' + #10 +
@@ -110,7 +110,7 @@ begin
   // ECGraphic has no parse() in the C++, so Tag::parseAttributes
   // reports attributes instead of skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':cgraphic.' + #10 +
     'text' + #10 +
     ':ecgraphic foo=bar.' + #10 +
@@ -126,7 +126,7 @@ begin
   // A block tag inside :cgraphic is a parseCleanup error, but
   // the :cgraphic keeps scanning for :ecgraphic.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':cgraphic.' + #10 +
     'before :p. after' + #10 +
     ':ecgraphic.' + #10 +
@@ -142,7 +142,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -164,7 +164,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp" align=center fit.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -179,8 +179,8 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=target. Target' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1 id=target. Target' + #10 +
+    ':h1 res=2. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
@@ -205,8 +205,8 @@ var
   Found: Boolean;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=target. Target' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1 id=target. Target' + #10 +
+    ':h1 res=2. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
@@ -233,9 +233,9 @@ var
 begin
   WritePic('wipfc-test-pic2.bmp');
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. First' + #10 +
+    ':h1 res=1. First' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
-    ':h1. Second' + #10 +
+    ':h1 res=2. Second' + #10 +
     ':artwork name="wipfc-test-pic2.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -254,7 +254,7 @@ var
   Data: string;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -276,7 +276,7 @@ begin
   D := TDocument.Create();
   D.SetArtworkSearchPaths('wipfc-test-artwork-dir');
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-search.bmp".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
@@ -296,8 +296,8 @@ begin
     ':link refid=target.' + #10 +
     ':eartlink.' + #10);
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=target. Target' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1 id=target. Target' + #10 +
+    ':h1 res=2. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp" linkfile="wipfc-test-links.txt".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -325,7 +325,7 @@ begin
   WritePic('wipfc-test-pic.bmp');
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp" linkfile="wipfc-test-no-links.txt".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
@@ -338,7 +338,7 @@ var
 begin
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-no-such.bmp".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
@@ -354,7 +354,7 @@ begin
   // The C++ only masks the align bits on a valid align value;
   // a bad value reports ERR2_VALUE and leaves LEFT set.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp" align=left align=bogus.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
@@ -368,7 +368,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp" align=left align=right.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -385,8 +385,8 @@ begin
   // :artwork and :artlink and keeps scanning, so the :artlink
   // still makes the artwork a hypergraphic.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=target. Target' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1 id=target. Target' + #10 +
+    ':h1 res=2. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     '&copy' + #10 +
     ':artlink.' + #10 +
@@ -408,8 +408,8 @@ begin
   // Tag::parseAttributes reports ERR1_NOATTR for attributes
   // and flags on a tag that takes none.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=target. Target' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1 id=target. Target' + #10 +
+    ':h1 res=2. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':artlink foo=bar.' + #10 +
     ':link refid=target.' + #10 +
@@ -428,8 +428,8 @@ begin
   // parseCleanup reports the bad tag, skips its attributes
   // and the :artlink loop continues with the following :link.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=target. Target' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1 id=target. Target' + #10 +
+    ':h1 res=2. Heading' + #10 +
     ':artwork name="wipfc-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':p.' + #10 +

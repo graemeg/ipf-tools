@@ -37,7 +37,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul compact.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -51,7 +51,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul verycompact.' + #10 +
     ':li. one' + #10 +
     ':eul.' + #10 +
@@ -64,7 +64,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul tight.' + #10 +
     ':li. one' + #10 +
     ':eul.' + #10 +
@@ -78,7 +78,7 @@ var
 begin
   // :ul nested in :li is legal (Ul::parse handles it), like :ol.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -95,7 +95,7 @@ var
 begin
   // UlLi::parse uses parseBlock, so :sl and :parml nest in :li.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':sl.' + #10 +
@@ -114,7 +114,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul bullet=dash.' + #10 +
     ':li. one' + #10 +
     ':eul.' + #10 +
@@ -156,7 +156,7 @@ begin
   // Default NLS ulItemId1 is '•' (single codepoint): the cell gets
   // TOGGLE_SPACING, SPACE, TOGGLE_SPACING, then the bullet word.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. one' + #10 +
     ':eul.' + #10 +
@@ -182,7 +182,7 @@ var
 begin
   // Nested :ul cycles to ulItemId2 ('-' by default).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +
@@ -200,7 +200,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul compact.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -216,7 +216,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. one' + #10 +
     ':li. two' + #10 +
@@ -235,7 +235,7 @@ begin
   // The nested :ul's :eul is not top level, so no trailing break
   // for it; the outer :eul contributes the single line break.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':ul.' + #10 +
     ':li. outer' + #10 +
     ':ul.' + #10 +

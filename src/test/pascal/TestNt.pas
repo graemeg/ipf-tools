@@ -52,7 +52,7 @@ var
   Nt: TNt;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt. Body text here.' + #10 +
     ':ent.' + #10 +
     ':euserdoc.' + #10);
@@ -74,7 +74,7 @@ var
   Header: TTextWord;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt text=Cautionary.' + #10 +
     ':ent.' + #10 +
     ':euserdoc.' + #10);
@@ -89,9 +89,9 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. First' + #10 +
+    ':h1 res=1. First' + #10 +
     ':nt. Body' + #10 +
-    ':h1. Second' + #10 +
+    ':h1 res=2. Second' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(2, D.PageCount());
@@ -106,7 +106,7 @@ var
   FoundLm: Boolean;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt. Body.' + #10 +
     ':ent.' + #10 +
     ':euserdoc.' + #10);
@@ -133,7 +133,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt foo=bar. Body' + #10 +
     ':ent.' + #10 +
     ':euserdoc.' + #10);
@@ -145,7 +145,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt bogus. Body' + #10 +
     ':ent.' + #10 +
     ':euserdoc.' + #10);
@@ -159,7 +159,7 @@ begin
   // ENt has no parse() in the C++: base parseAttributes reports
   // attributes/flags instead of silently skipping them.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt. Body' + #10 +
     ':ent foo=bar.' + #10 +
     ':euserdoc.' + #10);
@@ -172,7 +172,7 @@ var
 begin
   // A block tag :nt does not parse (parseCleanup in the C++).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':nt. Body' + #10 +
     ':i1. Entry' + #10 +
     ':ent.' + #10 +

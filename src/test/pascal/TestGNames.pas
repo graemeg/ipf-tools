@@ -35,7 +35,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=MAIN global. Heading' + #10 +
+    ':h1 res=1 id=MAIN global. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.GNameCount());
@@ -46,7 +46,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=MAIN. Heading' + #10 +
+    ':h1 res=1 id=MAIN. Heading' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(0, D.GNameCount());
@@ -60,8 +60,8 @@ var
   Off: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1 id=MAIN global. Heading' + #10 +
-    ':h1 id=SECOND global. Two' + #10 +
+    ':h1 res=1 id=MAIN global. Heading' + #10 +
+    ':h1 res=2 id=SECOND global. Two' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();

@@ -67,7 +67,7 @@ var
   Input: TFileInput;
   Cp: TCodePage;
 begin
-  Content := ':h1. Caf' + Chr($82) + #10;
+  Content := ':h1 res=1. Caf' + Chr($82) + #10;
   FileOut := TFileOutputStream.Create('wipfc-test-cp850.ipf', fmCreate);
   try
     FileOut.Write(Pointer(Content), Length(Content));
@@ -79,7 +79,7 @@ begin
   try
     Input := TFileInput.CreateDecoded('wipfc-test-cp850.ipf', Cp);
     try
-      AssertEquals(':h1. Café' + #10, ReadAllBytes(Input));
+      AssertEquals(':h1 res=1. Café' + #10, ReadAllBytes(Input));
     finally
       Input.Free();
     end;

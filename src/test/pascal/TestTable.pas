@@ -129,7 +129,7 @@ var
   Table: TTable;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="5 5".' + #10 +
     ':row.' + #10 +
     ':c. One' + #10 +
@@ -154,7 +154,7 @@ var
   N: Int;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="4 4".' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -180,7 +180,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="3 3".' + #10 +
     ':row.' + #10 +
     ':c. ab cd' + #10 +
@@ -204,7 +204,7 @@ var
 begin
   D := ParseBuilt('.nameit symbol=WORD text=Hello.' + #10 +
     ':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="10 10".' + #10 +
     ':row.' + #10 +
     ':c. &WORD.' + #10 +
@@ -229,7 +229,7 @@ var
 begin
   D := ParseBuilt('.nameit symbol=WORD text=Hello.' + #10 +
     ':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="12 12".' + #10 +
     ':row.' + #10 +
     ':c. pre&WORD.' + #10 +
@@ -249,7 +249,7 @@ var
   C: TCell;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="4 4" rules=none frame=none.' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -269,7 +269,7 @@ var
   Table: TTable;
 begin
   D := ParseBuiltWithEntities(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="3 2".' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -300,7 +300,7 @@ var
   Table: TTable;
 begin
   D := ParseBuiltWithEntities(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="3 2".' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -327,7 +327,7 @@ var
   Table: TTable;
 begin
   D := ParseBuiltWithEntities(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="2 2" rules=vert frame=none.' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -354,7 +354,7 @@ begin
   // double space adds a 0-width column (and the short row then
   // reports a missing cell).
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="3  2".' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -374,7 +374,7 @@ begin
   // wcstoul('abc') is 0 (no cols error in the C++), but the
   // 0-width column then rejects its cell text as too wide.
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="3 abc 2".' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -392,7 +392,7 @@ var
   D: TDocument;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="4 4".' + #10 +
     ':bogus attr=1 other=2.' + #10 +
     ':row.' + #10 +
@@ -409,7 +409,7 @@ var
   Table: TTable;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="4 4".' + #10 +
     '.br' + #10 +
     ':row.' + #10 +
@@ -431,7 +431,7 @@ var
   Col: TTableCol;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="4 4".' + #10 +
     ':row.' + #10 +
     ':c. Aa' + #10 +
@@ -453,7 +453,7 @@ var
   Col: TTableCol;
 begin
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="8 4".' + #10 +
     ':row.' + #10 +
     ':c.' + #10 +
@@ -476,7 +476,7 @@ var
 begin
   WriteTempFile('wipfc-test-imbed.ipf', 'Imbedded');
   D := ParseBuilt(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="10 4".' + #10 +
     ':row.' + #10 +
     ':c.' + #10 +
@@ -498,7 +498,7 @@ var
   Col: TTableCol;
 begin
   D := ParseBuiltWithEntities(':userdoc.' + #10 +
-    ':h1. Heading' + #10 +
+    ':h1 res=1. Heading' + #10 +
     ':table cols="10 4".' + #10 +
     ':row.' + #10 +
     ':c. &lsqb.foo' + #10 +
