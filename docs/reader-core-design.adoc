@@ -1,6 +1,6 @@
 = INF/HLP Reader Core — Design
 :toc:
-:status: Design — not yet implemented
+:status: Design (revision 2: decisions recorded) — not yet implemented
 :scope: format library + dump tool; the BlaiseUI viewer is a separate, later design
 
 This document designs the *reader core*: a Blaise library that opens
@@ -19,6 +19,38 @@ is not currently a target.
 Related documents: `docs/unicode-v3-design.adoc` (v3 format, and the
 reader rules in its "Rules for readers" section),
 `docs/unicode-v3-impl-plan.adoc` (compiler milestones 81–87).
+
+== Prior art: DocView
+
+DocView (`~/devel/fpGUI/docview`, Free Pascal + fpGUI, derived from
+Aaron Lawrence's NewView) is an existing, working INF/HLP viewer by
+the same author, tested against a large collection of official OS/2
+INF and HLP files. This reader is a fresh Blaise + BlaiseUI
+implementation, but DocView is its primary *behavioural* reference:
+
+[cols="2,3", options="header"]
+|===
+| DocView source | Use as reference for
+| `src/main/pascal/HelpTopic.pas` | cell decoding, the spacing rules, escape handling, how IBM-compiled files actually behave
+| `src/main/pascal/IPFEscapeCodes.pas`, `IPFFileFormatUnit.pas` | escape code table, record layouts
+| `src/main/pascal/lzwdecompress.pas`, `HelpBitmap.pas` | `'bM'` bitmap decoding
+| `src/main/pascal/SearchTable.pas`, `SearchUnit.pas`, `TextSearchQuery.pas` | FTS table decoding, query semantics
+| `src/docdump/` | a dump tool's section-by-section structure (model for `ipfdump`)
+| `docs/inf04.txt`, `docs/INF_article.txt` | format write-ups
+| `docs/ESC.INF`, `docs/IPFREF_v4.INF`, `docs/INFFILE.INF` | real IBM-compiled test files
+| `src/test/pascal/tcsearchtable.pas` | search-table test cases
+|===
+
+*Licensing.* DocView's decoding units carry fpGUI's modified LGPL,
+and several are copyright Aaron Lawrence. This repository is BSD-3.
+Use DocView as a reference for behaviour and file-format knowledge, and
+write the Blaise code fresh. If a unit is ported directly, it keeps
+its original licence header, and that is a deliberate decision to
+record in the commit.
+
+Where DocView, `ipfcdump`, and the wipfc compiler disagree about a
+v2.2 detail, IBM-compiled files decide: DocView's behaviour on the
+real-world corpus is the best evidence of what IBM's IPFC emits.
 
 == Goals
 
@@ -49,27 +81,29 @@ reader rules in its "Rules for readers" section),
 
 === Module layout
 
-Recommendation: convert the repository into a PasBuild multi-module
+*Decided:* convert the repository into a PasBuild multi-module
 project, following BlaiseUI's pattern (`<modules>` in the root
-`project.xml`, dependencies pointing strictly downwards):
+`project.xml`, dependencies pointing strictly downwards). Libraries
+and applications are separate modules, so other tools can reuse the
+compiler or the reader without pulling in a `Main` program:
 
-[cols="1,3", options="header"]
+[cols="1,1,3", options="header"]
 |===
-| Module | Contents
-| `common` | `codepage.pas` + `ucm/` tables, UTF-8 helpers (`Utf8SeqLen`, `SanitizeUtf8`, `AppendUtf8`), shared format constants (header layout, cell control bytes, escape codes, image signatures)
-| `compiler` | wipfc as today (depends on `common`)
-| `reader` | the reader core library (depends on `common`)
-| `ipfdump` | the dump tool (depends on `reader`)
-| `viewer` | later: the BlaiseUI viewer (depends on `reader` and BlaiseUI)
+| Module | Type | Contents
+| `common` | library | `codepage.pas` + `ucm/` tables, UTF-8 helpers (`Utf8SeqLen`, `SanitizeUtf8`, `AppendUtf8`), shared format constants (header layout, cell control bytes, escape codes, image signatures)
+| `compiler` | library | the IPF compiler: lexer, DOM, `TDocument`, writers, and `TCompiler` (depends on `common`)
+| `wipfc` | application | `Main.pas` only: command line → `TCompiler` (depends on `compiler`)
+| `reader` | library | the reader core (depends on `common`)
+| `ipfdump` | application | the dump tool (depends on `reader`)
+| `viewer` | application | later: the BlaiseUI viewer (depends on `reader` and BlaiseUI)
 |===
 
 The move is mechanical but touches every path, so it gets its own
 milestone (R0). Do it *after* compiler milestone 87, so the v3 work
-is not disrupted. If PasBuild's multi-module test support turns out to
-be insufficient, the fallback is to keep one module with
-`src/main/pascal/reader/` units and test them from the existing
-`TestRunner`. That is acceptable for R1–R6, but the viewer needs a
-separate module anyway.
+is not disrupted. Check PasBuild's multi-module behaviour for library
+modules and per-module test runners first (BlaiseUI is the working
+example); if something is missing, fix it in PasBuild rather than
+working around it here.
 
 Round-trip tests (compile with wipfc, read back with the core) live
 in a module that depends on both `compiler` and `reader`, e.g.
@@ -368,18 +402,15 @@ Rules:
 |===
 
 BlaiseUI already decodes PNG (and JPEG) in its core. It has *no WebP
-decoder*. Options for the viewer design:
+decoder* yet.
 
-. Implement VP8L (lossless) and VP8 (lossy) decoding in Blaise, in
-  BlaiseUI's core next to PNG. VP8L is moderate work; VP8 lossy is
-  substantial (a few thousand lines in reference implementations).
-. Support PNG only in the first viewer release, and show a placeholder
-  with the image size for WebP.
-
-Recommendation: option 2 first, then VP8L, then VP8. If WebP decoding
-looks too costly, reconsider whether v3.0 should accept WebP at all.
-Restricting the compiler to PNG is a one-line change before v3 ships,
-and very hard to undo afterwards.
+*Decided:* v3 keeps both PNG and WebP. The first viewer release
+decodes PNG and shows a placeholder for WebP, at the size stored in
+the `'iM'` record, so layout and `:artlink` hotspots are still correct.
+A basic WebP decoder already exists in the author's Facet project; it
+moves into the Blaise stdlib, and the viewer switches the
+placeholder for real decoding once it lands there. The reader core is
+unaffected either way: it only exposes the payload bytes and size.
 
 == Robustness and security
 
@@ -410,10 +441,17 @@ The reader opens untrusted files, so:
   corpus of v2.2 files. Formatting differs, so compare a normalised
   form (section values, not text layout), or give `ipfdump` an
   `--ipfcdump-compat` output mode.
-* *Real-world corpus*: a directory of IBM IPFC-compiled INF files (OS/2
-  toolkit documentation, ecosystem INF files) that the user supplies
-  locally and that is not committed. A smoke test opens every file and
-  renders every page's content stream with zero fatal errors.
+* *Real-world corpus*: the author's collection of official OS/2 INF
+  and HLP files (the same set DocView was tested against). It is kept
+  outside the repository; its location is given by an environment
+  variable (e.g. `IPF_CORPUS`), and the corpus tests are skipped when
+  it is unset. A smoke test opens every file and builds every page's
+  content stream with zero fatal errors. DocView's three bundled INF
+  files (`docs/*.INF`) are small enough to copy into the repository
+  as fixtures, if their redistribution terms allow it.
+* *DocView comparison*: for corpus files, compare page text and
+  search hits with what DocView produces (for example via its
+  `docdump` tool), focusing on spacing and escape handling.
 * *Fuzzing*: truncate and bit-flip fixtures systematically (every
   prefix length, random byte flips with a fixed seed). The only
   allowed outcomes are success, `EIpfFormat` from `Open`, or warnings.
@@ -422,7 +460,8 @@ The reader opens untrusted files, so:
 == Milestones
 
 . *R0 — module split.* PasBuild multi-module layout (`common`,
-   `compiler`, `reader`, `ipfdump`); compiler tests unchanged.
+   `compiler`, `wipfc`, `reader`, `ipfdump`); compiler tests unchanged,
+   `target/wipfc` still built.
 . *R1 — header and sections directory.* `TIpfCursor`, `TIpfFile.Open`,
    header and extended header, version/kind checks, NLS section,
    `ipfdump --header`.
@@ -438,21 +477,25 @@ The reader opens untrusted files, so:
    query tokenisation, linear fallback.
 . *R6 — images.* `'bM'` LZW decoder to RGBA, `'iM'` pass-through,
    placeholders.
-. *R7 — hardening.* Fuzz suite, real-world corpus smoke test, golden
-   comparison with `ipfcdump`.
+. *R7 — hardening.* Fuzz suite, real-world corpus smoke test
+   (`IPF_CORPUS`), code-page survey, golden comparison with `ipfcdump`
+   and DocView.
 . *R8 — viewer design.* Write the BlaiseUI viewer design (layout of
    the content stream, spacing rules, fonts, colours, windows,
-   navigation, search UI, accessibility via BlaiseUI's semantic tree),
-   based on R1–R7.
+   navigation, search UI, accessibility via BlaiseUI's semantic tree,
+   WebP placeholder), based on R1–R7 and on DocView's
+   `HelpTopic.pas` and `richtext/` layout experience.
 
 == Open questions
 
 [cols="1,3", options="header"]
 |===
 | Question | Current recommendation
-| Multi-module now, or units inside the compiler module first? | Multi-module (R0), after compiler milestone 87. Fall back to in-module units if PasBuild multi-module testing falls short.
-| WebP in v3.0 at all, given no Blaise decoder exists? | Keep it in the format and compiler; viewer shows a placeholder until a decoder exists. Revisit before tagging v3.0 (see Images).
-| Which extra code pages to embed? | Start with the code pages of the real-world corpus; add UCM tables as files appear.
+| Module layout | *Decided:* multi-module (R0, after compiler milestone 87), with library and application modules separated.
+| WebP | *Decided:* kept; placeholder in the first viewer release until the Facet WebP decoder moves into the Blaise stdlib.
+| Real-world test files | *Decided:* the author's official OS/2 INF/HLP collection, via `IPF_CORPUS`.
+| Which extra code pages to embed? | Survey the CountryDef and font code pages across the corpus first (an `ipfdump` mode can list them), then add those UCM tables. DocView's `docs/codepage_2_unicode_mapping/` shows which ones it needed.
+| Porting DocView code directly? | Default no (licence); reference only. Decide per unit if a direct port is clearly worth it.
 | `ipfcdump`-compatible output? | Yes, as a mode: it makes golden comparison against the C tool cheap.
 | HLP files: anything beyond opening and res lookup? | No, until there is a concrete use case.
 |===
