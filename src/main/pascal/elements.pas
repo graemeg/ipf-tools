@@ -833,7 +833,7 @@ type
     FSetForeground: Boolean;
     FSetBackground: Boolean;
     function ParseAttributes: TToken; override;
-    function ParseColorName(const AName: string): Byte;
+    function ParseColorName(const AName: string; ALine, ACol: Int): Byte;
   public
     function Parse(ATok: TToken): TToken; override;
     procedure BuildText(ACell: TCell); override;
@@ -1450,6 +1450,52 @@ begin
   if Neg then
     Low := (65536 - Low) mod 65536;
   Result := UInt16(Low);
+end;
+
+// std::wcstoul( S + AStart, &end, 10 ) truncated to a word, with
+// AEnd set to the index just past the digit run. When no digit is
+// consumed AEnd is AStart (wcstoul's endptr rule).
+procedure WcstoulAt(const S: string; AStart: Int; var AValue: UInt16;
+  var AEnd: Int);
+var
+  I: Int;
+  Neg: Boolean;
+  Low: UInt64;
+  Digits: Int;
+begin
+  I := AStart;
+  Neg := False;
+  Digits := 0;
+  while (I < Length(S)) and
+        ((OrdAt(S, I) = Ord(' ')) or (OrdAt(S, I) = Ord(#9)) or
+         (OrdAt(S, I) = Ord(#10)) or (OrdAt(S, I) = Ord(#13))) do
+    Inc(I);
+  if (I < Length(S)) and
+     ((OrdAt(S, I) = Ord('+')) or (OrdAt(S, I) = Ord('-'))) then
+  begin
+    Neg := OrdAt(S, I) = Ord('-');
+    Inc(I);
+  end;
+  Low := 0;
+  while (I < Length(S)) and (OrdAt(S, I) >= Ord('0')) and
+        (OrdAt(S, I) <= Ord('9')) do
+  begin
+    Low := (Low * 10 + UInt64(OrdAt(S, I) - Ord('0'))) mod 65536;
+    Inc(I);
+    Inc(Digits);
+  end;
+  if Digits = 0 then
+  begin
+    AValue := 0;
+    AEnd := AStart;
+  end
+  else
+  begin
+    if Neg then
+      Low := (65536 - Low) mod 65536;
+    AValue := UInt16(Low);
+    AEnd := I;
+  end;
 end;
 
 // Intern each maximal run of word characters in a .nameit
@@ -5933,12 +5979,11 @@ var
   Key: string;
   Value: string;
   FaceName: string;
-  Height: UInt32;
-  Width: UInt32;
-  CodePage: UInt32;
+  Height: UInt16;
+  Width: UInt16;
+  CodePage: UInt16;
   IsDefault: Boolean;
-  XPos: Int;
-  Number: UInt32;
+  EndPos: Int;
 begin
   FaceName := '';
   Height := 0;
@@ -5966,36 +6011,30 @@ begin
       end
       else if Key = 'size' then
       begin
-        XPos := Pos('x', Value);
-        if (XPos >= 0) and ParseUInt(Copy(Value, 0, XPos), Height) and
-           ParseUInt(Copy(Value, XPos + 1, Length(Value) - XPos - 1), Width) then
+        // wcstoul(value), skip one char, wcstoul(rest): trailing
+        // junk is ignored, a missing separator yields width 0.
+        // Height or width 0 resets to the default font.
+        WcstoulAt(Value, 0, Height, EndPos);
+        Inc(EndPos);
+        WcstoulAt(Value, EndPos, Width, EndPos);
+        if (Height = 0) or (Width = 0) then
         begin
-          if (Height = 0) or (Width = 0) then
-          begin
-            IsDefault := True;
-            Height := 0;
-            Width := 0;
-          end;
-        end
-        else
-          FContext.RecordError('Bad size value at line ' + IntToStr(Tok.Line));
+          IsDefault := True;
+          Height := 0;
+          Width := 0;
+        end;
       end
       else if Key = 'codepage' then
-      begin
-        if ParseUInt(Value, Number) then
-          CodePage := Number
-        else
-          FContext.RecordError('Bad codepage value at line ' + IntToStr(Tok.Line));
-      end
+        CodePage := WcstoulWord(Value)
       else
-        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-        IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -6005,13 +6044,13 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
   if not IsDefault then
-    FIndex := FContext.AddFont(FaceName, UInt16(Height), UInt16(Width),
-      UInt16(CodePage));
+    FIndex := FContext.AddFont(FaceName, Height, Width, CodePage);
   Result := FContext.NextToken();
 end;
 
@@ -6029,7 +6068,7 @@ begin
   ACell.AddByte(FIndex);
 end;
 
-function TColor.ParseColorName(const AName: string): Byte;
+function TColor.ParseColorName(const AName: string; ALine, ACol: Int): Byte;
 begin
   if AName = 'default' then
     Result := 0
@@ -6065,8 +6104,9 @@ begin
     Result := 15
   else
   begin
-    FContext.RecordError('Bad color value ' + AName + ' at line ' +
-      IntToStr(FLine));
+    // Bad color name: ERR2_VALUE, falls back to DEFAULT (0).
+    FContext.RecordCodedErrorAt(ERR2_VALUE, FContext.SourceFileName(),
+      ALine, ACol, AName);
     Result := 0;
   end;
 end;
@@ -6089,23 +6129,23 @@ begin
       SplitAttribute(Tok.Text, Key, Value);
       if Key = 'fc' then
       begin
-        FForeground := ParseColorName(Value);
+        FForeground := ParseColorName(Value, Tok.Line, Tok.Col);
         FSetForeground := True;
       end
       else if Key = 'bc' then
       begin
-        FBackground := ParseColorName(Value);
+        FBackground := ParseColorName(Value, Tok.Line, Tok.Col);
         FSetBackground := True;
       end
       else
-        FContext.RecordError('Attribute ' + Key + ' not defined at line ' +
-          IntToStr(Tok.Line));
+        FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+          FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttFlag then
     begin
-      FContext.RecordError('Flag ' + Tok.Text + ' not defined at line ' +
-        IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end
     else if Tok.Kind = ttErrorTag then
@@ -6115,7 +6155,8 @@ begin
       raise Exception.Create('Unexpected end of input in tag')
     else
     begin
-      FContext.RecordError('Tag syntax error at line ' + IntToStr(Tok.Line));
+      FContext.RecordCodedErrorAt(ERR1_TAGSYNTAX,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
       Tok := FContext.NextToken();
     end;
   end;
