@@ -35,6 +35,11 @@ type
     procedure TestEndCautionWithAttributeErrors;
     procedure TestEndWarningFlagErrors;
     procedure TestLinesEncodesAlignment;
+    procedure TestLinesBadAlignValueErrors;
+    procedure TestLinesUnknownAttributeErrors;
+    procedure TestLinesUnknownFlagErrors;
+    procedure TestEndLinesAttributesError;
+    procedure TestLinesBlockTagInLinesErrors;
     procedure TestTopLevelParmlEndsWithLineBreak;
   end;
 
@@ -263,6 +268,65 @@ begin
   AssertEquals($FF, CellByte(C, 8));
   AssertEquals(2, CellByte(C, 9));
   AssertEquals($1B, CellByte(C, 10));
+end;
+
+procedure TTestParmlCallouts.TestLinesBadAlignValueErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':lines align=justify. row :elines.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 201: '));
+end;
+
+procedure TTestParmlCallouts.TestLinesUnknownAttributeErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':lines foo=bar. row :elines.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestParmlCallouts.TestLinesUnknownFlagErrors;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':lines bogus. row :elines.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 103: '));
+end;
+
+procedure TTestParmlCallouts.TestEndLinesAttributesError;
+var
+  D: TDocument;
+begin
+  // ELines has no parse() in the C++: base parseAttributes
+  // reports attributes/flags instead of silently skipping them.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':lines. row :elines foo=bar.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 104: '));
+end;
+
+procedure TTestParmlCallouts.TestLinesBlockTagInLinesErrors;
+var
+  D: TDocument;
+begin
+  // A block tag inside :lines is parseCleanup'd in the C++
+  // (ERR1_TAGCONTEXT) and scanning continues to :elines.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':lines. row :p. para :elines.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'Warning 105: '));
 end;
 
 procedure TTestParmlCallouts.TestTopLevelParmlEndsWithLineBreak;
