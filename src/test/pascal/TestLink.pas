@@ -9,6 +9,7 @@ type
   TTestLink = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
+    function RepeatChar(const ACh: string; ACount: Int): string;
     function HasError(const D: TDocument; const APrefix: string): Boolean;
     // First index of the byte sequence APattern in ACell, or -1.
     function FindSeq(const ACell: TCell; const APattern: string): Int;
@@ -37,6 +38,9 @@ type
     procedure TestChildPagesWrittenBeforeFts;
     procedure TestRefidInternedInHlp;
     procedure TestRefidNotInternedInInf;
+    procedure TestExternalRefidTruncatesAt251;
+    procedure TestExternalHypergraphicRefidTruncatesAt242;
+    procedure TestExternalRefidTruncationKeepsUtf8Whole;
   end;
 
 implementation
@@ -46,6 +50,15 @@ begin
   Result := TDocument.Create();
   Result.ParseString(ASource);
   Result.Build();
+end;
+
+function TTestLink.RepeatChar(const ACh: string; ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + ACh;
 end;
 
 function TTestLink.HasError(const D: TDocument;
@@ -146,6 +159,62 @@ begin
     Chr($FF) + Chr(16) + Chr($0F) + Chr($17) + Chr(0) + Chr(3) +
     Chr(1) + Chr(0) + Chr(2) + Chr(0) + Chr(3) + Chr(0) +
     Chr(4) + Chr(0) + 'FOO') >= 0);
+end;
+
+procedure TTestLink.TestExternalRefidTruncatesAt251;
+var
+  D: TDocument;
+begin
+  // 260-byte refid, no hotspot: the encoded refid is capped at
+  // 255 - 4 (ESC, size, type, db index) = 251 bytes.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. See :link database="other.hlp" refid=' +
+    RepeatChar('A', 260) + '. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(255) + Chr($1F) + Chr(0) + Chr(251) +
+    RepeatChar('A', 251)) >= 0);
+end;
+
+procedure TTestLink.TestExternalHypergraphicRefidTruncatesAt242;
+var
+  D: TDocument;
+begin
+  // Hypergraphic escapes carry an extra type byte, so the cap
+  // is 255 - 5 - 8 (hotspot) = 242 bytes.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. See :link database="other.hlp" refid=' +
+    RepeatChar('A', 260) +
+    ' x=1 y=2 cx=3 cy=4. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(255) + Chr($0F) + Chr($17) + Chr(0) + Chr(242) +
+    Chr(1) + Chr(0) + Chr(2) + Chr(0) + Chr(3) + Chr(0) +
+    Chr(4) + Chr(0) + RepeatChar('A', 242)) >= 0);
+end;
+
+procedure TTestLink.TestExternalRefidTruncationKeepsUtf8Whole;
+var
+  D: TDocument;
+begin
+  // 250 'A's + 'é' + 20 'A's: 'é' is one CP850 byte (0x82), so
+  // it fits the 251-byte encoded cap exactly once the trailing
+  // 'A's are dropped; a UTF-8 byte-count truncation would split
+  // the 'é' sequence instead.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':p. See :link database="other.hlp" refid=' +
+    RepeatChar('A', 250) + 'é' + RepeatChar('A', 20) +
+    '. here :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(255) + Chr($1F) + Chr(0) + Chr(251) +
+    RepeatChar('A', 250) + Chr($82)) >= 0);
 end;
 
 procedure TTestLink.TestLaunchEncodesObjectAndData;

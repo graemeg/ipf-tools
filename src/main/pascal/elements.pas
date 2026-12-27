@@ -2350,6 +2350,7 @@ procedure TLink.DoTopic(ACell: TCell);
 var
   TocIndex: Int;
   Start: Int;
+  I: Int;
   RefId: string;
   Flag1: Byte;
   Flag2: Byte;
@@ -2370,11 +2371,20 @@ begin
     // Link::doTopic external branch: ESC, size, type (0x1F text /
     // 0x0F hypergraphic; hypergraphic adds 0x17 partial / 0x16
     // full bitmap), database index, refid length, hotspot,
-    // refid. The refid is truncated so the whole escape stays
-    // <= 255 bytes (C++ limit: 251 - hotspot size).
+    // refid. The refid is converted first, then truncated by
+    // encoded bytes so the whole escape stays <= 255 bytes
+    // (C++ limit: 255 - written bytes - hotspot size).
     RefId := FRefId;
-    if Length(RefId) > 251 - HotspotSize() then
-      RefId := Copy(RefId, 0, 251 - HotspotSize());
+    while (Length(RefId) > 0) and
+          (ACell.EncodedLength(RefId) >
+           255 - (4 + Ord(FHypergraphic)) - HotspotSize()) do
+    begin
+      // Drop the last UTF-8 sequence (walk back over continuations).
+      I := Length(RefId) - 1;
+      while (I > 0) and (OrdAt(RefId, I) and $C0 = $80) do
+        Dec(I);
+      RefId := Copy(RefId, 0, I);
+    end;
     Start := ACell.GetPos();
     ACell.AddByte(CellEscape);
     ACell.AddByte(0); // patched below
