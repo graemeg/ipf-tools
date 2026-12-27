@@ -29,6 +29,8 @@ type
     procedure TestParmlFitStaysWhenTermShort;
     procedure TestParmlCompactFirstNotCompact;
     procedure TestNoteUsesNlsLabel;
+    procedure TestNoteTwoSpaceEncodesToggle;
+    procedure TestCautionNewlineAfterLabel;
     procedure TestNoteTextAttributeOverridesLabel;
     procedure TestWarningEncodesLabelAndEnd;
     procedure TestEndWarningWithAttributeErrors;
@@ -163,11 +165,54 @@ begin
   AssertEquals(0, D.ErrorCount());
   Note := D.PageAt(0).Head.ChildAt(0);
   AssertTrue(Note is TNote);
-  AssertEquals(4, Note.ChildCount());
-  AssertTrue(Note.ChildAt(0) is THpn);
-  AssertEquals('Note:', (Note.ChildAt(1) as TTextWord).Text);
-  AssertTrue(Note.ChildAt(2) is TEHpn);
-  AssertTrue(Note.ChildAt(3) is TTextWord);
+  // P (leading $FA), hp2 header, two-space literal after :ehp2.,
+  // then the body word.
+  AssertEquals(6, Note.ChildCount());
+  AssertTrue(Note.ChildAt(0) is TP);
+  AssertTrue(Note.ChildAt(1) is THpn);
+  AssertEquals('Note:', (Note.ChildAt(2) as TTextWord).Text);
+  AssertTrue(Note.ChildAt(3) is TEHpn);
+  AssertTrue(Note.ChildAt(4) is TWhiteSpace);
+  AssertTrue(Note.ChildAt(5) is TTextWord);
+end;
+
+procedure TTestParmlCallouts.TestNoteTwoSpaceEncodesToggle;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':note. text' + #10 +
+    ':p. after' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // $FA from P, hp2 escape, word, ehp2 escape, then the two-space
+  // literal (toggle-spaced, column > 1): $FC $FE $FC.
+  AssertEquals($FA, CellByte(C, 0));
+  AssertEquals($FF, CellByte(C, 1));
+  AssertEquals($FC, CellByte(C, 11));
+  AssertEquals($FE, CellByte(C, 12));
+  AssertEquals($FC, CellByte(C, 13));
+end;
+
+procedure TTestParmlCallouts.TestCautionNewlineAfterLabel;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1. Heading' + #10 +
+    ':caution. careful :ecaution.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  // Caution's buffer ends ':ehp2.\n': a line break follows the
+  // ehp2 escape.
+  AssertEquals($FA, CellByte(C, 0));
+  AssertEquals($FF, CellByte(C, 1));
+  AssertEquals($FD, CellByte(C, 11));
 end;
 
 procedure TTestParmlCallouts.TestNoteTextAttributeOverridesLabel;
@@ -182,7 +227,7 @@ begin
   AssertEquals(0, D.ErrorCount());
   Note := D.PageAt(0).Head.ChildAt(0);
   AssertTrue(Note is TNote);
-  AssertEquals('Remark', (Note.ChildAt(1) as TTextWord).Text);
+  AssertEquals('Remark', (Note.ChildAt(2) as TTextWord).Text);
 end;
 
 procedure TTestParmlCallouts.TestWarningEncodesLabelAndEnd;
@@ -196,18 +241,23 @@ begin
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
-  // hp2 escape, word 'Warning:', ehp2 escape, word 'careful',
-  // END_PARAGRAPH from :ewarning.
-  AssertEquals(13, C.TextCount());
-  AssertEquals($FF, CellByte(C, 0));
-  AssertEquals(3, CellByte(C, 1));
-  AssertEquals(4, CellByte(C, 2));
-  AssertEquals(2, CellByte(C, 3));
-  AssertEquals($FF, CellByte(C, 6));
-  AssertEquals(3, CellByte(C, 7));
-  AssertEquals(4, CellByte(C, 8));
-  AssertEquals(0, CellByte(C, 9));
-  AssertEquals($FA, CellByte(C, 12));
+  // $FA from P, hp2 escape, word 'Warning:', two-space literal
+  // ($FC $FE $FC), ehp2 escape, word 'careful', END_PARAGRAPH
+  // from :ewarning.
+  AssertEquals(17, C.TextCount());
+  AssertEquals($FA, CellByte(C, 0));
+  AssertEquals($FF, CellByte(C, 1));
+  AssertEquals(3, CellByte(C, 2));
+  AssertEquals(4, CellByte(C, 3));
+  AssertEquals(2, CellByte(C, 4));
+  AssertEquals($FC, CellByte(C, 7));
+  AssertEquals($FE, CellByte(C, 8));
+  AssertEquals($FC, CellByte(C, 9));
+  AssertEquals($FF, CellByte(C, 10));
+  AssertEquals(3, CellByte(C, 11));
+  AssertEquals(4, CellByte(C, 12));
+  AssertEquals(0, CellByte(C, 13));
+  AssertEquals($FA, CellByte(C, 16));
 end;
 
 procedure TTestParmlCallouts.TestEndWarningWithAttributeErrors;

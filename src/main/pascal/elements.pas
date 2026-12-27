@@ -739,6 +739,11 @@ type
   protected
     function DefaultLabel: string; virtual; abstract;
     function EndTagId: TTagId; virtual; abstract;
+    // Literal text in the synthetic :hp2. header buffer between
+    // the label and :ehp2. ('' when none).
+    function HeaderSeparator: string; virtual;
+    // Literal text after the header ('' when none).
+    function AfterHeaderSeparator: string; virtual;
     function ParseAttributes: TToken; override;
   public
     function Parse(ATok: TToken): TToken; override;
@@ -748,12 +753,14 @@ type
   protected
     function DefaultLabel: string; override;
     function EndTagId: TTagId; override;
+    function AfterHeaderSeparator: string; override;
   end;
 
   TWarning = class(TCallout)
   protected
     function DefaultLabel: string; override;
     function EndTagId: TTagId; override;
+    function HeaderSeparator: string; override;
   end;
 
   TEndWarning = class(TTag)
@@ -766,6 +773,7 @@ type
   protected
     function DefaultLabel: string; override;
     function EndTagId: TTagId; override;
+    function AfterHeaderSeparator: string; override;
   end;
 
   TEndCaution = class(TTag)
@@ -5553,10 +5561,19 @@ begin
     LabelText := ExpandLabelEntities(DefaultLabel(), FContext)
   else
     LabelText := FLabelText;
-  // Synthetic :hp2.<label>:ehp2. header, as in Note::parse.
+  // Synthetic :hp2.<label>:ehp2. header, as in Note::parse:
+  // a leading P child, then the header, with a literal
+  // separator inside (Warning) or after (Note/Caution) it.
+  AppendChild(TP.Create(FContext, Self, FLine, FCol));
   AppendChild(THpn.Create(FContext, Self, FLine, FCol, 2));
   AppendChild(TTextWord.Create(FContext, Self, FLine, FCol, LabelText));
+  if HeaderSeparator() <> '' then
+    AppendChild(TWhiteSpace.Create(FContext, Self, Tok.Line, Tok.Col,
+      HeaderSeparator()));
   AppendChild(TEHpn.Create(FContext, Self, FLine, FCol, 2));
+  if AfterHeaderSeparator() <> '' then
+    AppendChild(TWhiteSpace.Create(FContext, Self, Tok.Line, Tok.Col,
+      AfterHeaderSeparator()));
   while (Tok.Kind <> ttEnd) and
         not ((Tok.Kind = ttTag) and (Tok.TagId = utEUserDoc)) do
   begin
@@ -5583,9 +5600,26 @@ begin
   Result := FContext.NoteText();
 end;
 
+function TCallout.HeaderSeparator: string;
+begin
+  Result := '';
+end;
+
+function TCallout.AfterHeaderSeparator: string;
+begin
+  Result := '';
+end;
+
 function TNote.EndTagId: TTagId;
 begin
   Result := utBadTag;
+end;
+
+function TNote.AfterHeaderSeparator: string;
+begin
+  // Note::parse appends a two-space LITERAL WhiteSpace after
+  // the header paragraph.
+  Result := '  ';
 end;
 
 function TWarning.DefaultLabel: string;
@@ -5596,6 +5630,12 @@ end;
 function TWarning.EndTagId: TTagId;
 begin
   Result := utEWarning;
+end;
+
+function TWarning.HeaderSeparator: string;
+begin
+  // Warning's header buffer is ':hp2.<label>  :ehp2.'.
+  Result := '  ';
 end;
 
 function TEndWarning.Parse(ATok: TToken): TToken;
@@ -5619,6 +5659,12 @@ end;
 function TCaution.EndTagId: TTagId;
 begin
   Result := utECaution;
+end;
+
+function TCaution.AfterHeaderSeparator: string;
+begin
+  // Caution's header buffer ends ':ehp2.\n'.
+  Result := #10;
 end;
 
 function TEndCaution.Parse(ATok: TToken): TToken;
