@@ -1,39 +1,56 @@
 = wipfc — v3 Unicode / UTF-8 Output Design
 :toc:
-:status: Design — not yet implemented
+:status: Design (revision 2) — not yet implemented
 :baseline: `openwatcom-parity` (commit `4061955`, 518 tests green)
 
 This document designs v3 output for the Pascal (Blaise) wipfc port:
 files whose text is stored as UTF-8 instead of a legacy single- or
-double-byte code page. v2.2 output (Open Watcom parity) remains the
-default; v3 is selected explicitly per invocation. There is no v3 in
-the Open Watcom C++ reference — `header.cpp` hardcodes
-`version_hi = 2, version_lo = 2` — so this is a new format version
-defined here, not a port.
+double-byte code page, and which may embed PNG and WebP images. v2.2
+output (Open Watcom parity) remains the default; v3 is selected
+explicitly per invocation. There is no v3 in the Open Watcom C++
+reference — `header.cpp` hardcodes `version_hi = 2, version_lo = 2` —
+so this is a new, unofficial format version defined here, not a port.
+
+Because the compiler and the planned reader are built with Blaise,
+v3 is a *cross-platform* help format: the targets are macOS, Linux,
+Windows, and FreeBSD. OS/2 is not currently a target. Decisions below
+favour identifiers and behaviour that are portable across those
+platforms over OS/2-specific ones.
+
+Revision 2 incorporates a review against the C++ reference
+(`~/devel/open-watcom-v2/bld/wipfc`). The main corrections: the NLS
+grammar tables classify *word characters*, not UTF-8 byte roles;
+Open Watcom already ships UTF-8 locales, which v3 builds on; input
+must be validated as UTF-8; and v3 adds an image record for PNG/WebP.
 
 == Goals
 
 * Emit HLP and INF files with `version_hi = 3, version_lo = 0` whose
   text sections are UTF-8.
+* Allow PNG and WebP images (`:artwork`) in v3 files, alongside the
+  existing BMP conversion.
 * Keep v2.2 output byte-for-byte unchanged when v3 is not requested.
-* Reuse the existing converter pipeline: v3 is the identity
+* Reuse the existing converter pipeline: v3 text is the identity
   (UTF-8 → UTF-8) converter, not a parallel code path.
 * Keep the header and extended-header layouts identical, so a v3
   reader can reuse the v2.2 offset/directory logic.
 * Accept UTF-8 `.ipf` input (main file, `:im`, `:artwork linkfile=`)
-  and UTF-8 NLS resource files (`*.nls`, entity files, `nlsconf.txt`).
+  and the UTF-8 NLS resource files Open Watcom already ships.
 
 == Non-goals
 
-* Changing the cell escape/control-byte encoding, dictionary word
-  indexing, FTS encoding, TOC format, bitmap encoding, or control
-  group format. These are encoding-agnostic (they store word indices
-  and control bytes); only the byte content of text runs changes.
-* A v3 reader/viewer. This document covers the compiler side only;
-  v2.2 viewers will mis-decode UTF-8 text as code-page bytes, which
-  is expected and detectable via the version field.
-* Unicode-aware word breaking beyond UTF-8 byte classification in the
-  NLS grammar definitions (see <<nls-section>>).
+* Changing the cell control-byte encoding, dictionary word indexing,
+  FTS encoding, TOC format, control group format, or any field width
+  (see <<sizes>>).
+* A v3 reader/viewer. This document covers the compiler side; the
+  reader is a separate project, but the rules a reader needs are
+  stated in <<reader-rules>>.
+* Unicode-aware word breaking in the lexer (see <<word-breaking>>) —
+  recorded as a known limitation of 3.0.
+* Compiling legacy code-page `.ipf` sources to v3 (see
+  <<input-encoding>>) — a possible later switch.
+* Unicode normalisation. Sources should be written in NFC; NFC `é`
+  and NFD `e` + U+0301 are distinct dictionary words.
 * Dropping code-page support. v2.2 remains fully supported.
 
 == Current v2.2 encoding pipeline (baseline)
@@ -44,221 +61,514 @@ All text encoding funnels through one object, `TCodePage`
 * `Convert` (Unicode → code-page bytes, `<subchar>` on unmappable)
   and `Decode` (code-page bytes → Unicode), driven by embedded UCM
   tables for `IBM437`, `IBM850`, `IBM852`, `IBM943`.
-* `TCodePage.Create('UTF-8')` already exists as an identity converter
+* `TCodePage.Create('UTF-8')` is already an identity converter
   (`FIsUtf8`; `Convert`/`Decode` are no-ops, no UCM table loaded).
 * `TNls.SetLocalization` selects the converter from field 3 of the
   matching `nlsconf.txt` row (locale, `.nls` file, entity file,
-  converter, country, code page); defaults are `ibm850`,
-  country 1, code page 850.
+  converter, country, code page).
 * `TDocument.Write` installs `FNls.Converter()` on the header, string
   table, external files, fonts, controls, global dictionary, and
-  every page (hence every cell) before serializing. `TCell.AddText`
-  converts literal text runs; `EncodedLength` measures encoded bytes
-  for truncation decisions (`:link` external refs, title caps).
+  every page and cell before serializing. `EncodedLength` measures
+  encoded bytes for truncation decisions.
 * Input is decoded at file boundaries only: `TCompiler.Compile`
-  decodes the main file with `Converter().Decode`; `:im` and
-  `:artwork linkfile=` pushes use `TFileInput.CreateDecoded(..., Converter())`.
+  (main file), `PushImbed` (`:im`), `PushLinkFile` (`linkfile=`).
 
-Because conversion is centralized and truncation is already
-byte-based, v3 needs no new encoding machinery — it needs a mode
-that forces the UTF-8 converter and stamps the version.
+=== Open Watcom precedent: UTF-8 locales already exist
+
+The C++ reference ships UTF-8 locales in `helper/nlsconf.txt`:
+
+----
+de_DE.UTF-8 deDEUTF8.nls    enti0000.txt    utf-8   49  0
+en_GB.UTF-8 enGBUTF8.nls    enti0000.txt    utf-8   44  0
+en_US.UTF-8 enUSUTF8.nls    enti0000.txt    utf-8   1   0
+fr_CA.UTF-8 frCAUTF8.nls    enti0000.txt    utf-8   2   0
+fr_FR.UTF-8 frFRUTF8.nls    enti0000.txt    utf-8   33  0
+ja_JA.UTF-8 jaJAUTF8.nls    enti0000.txt    utf-8   81  0
+----
+
+The `*UTF8.nls` files and `enti0000.txt` are UTF-8 and carry real
+Unicode glyphs (bullets `•` `◦` `▪`, not the CP850 control byte
+`0x07`). `wipfc -l en_US.UTF-8` in both the C++ and this port already
+emits UTF-8 text — but stamps the file `2.2`, writes CountryDef code
+page `0`, and writes the SBCS default grammar tables (ICU's
+`useDBCS()` is false for UTF-8, whose max char size is 4). Those
+files are a de facto, unversioned "UTF-8 v2.2" hybrid that no v2.2
+viewer decodes correctly.
+
+v3 formalises this path: same resources, same converter, plus a
+version stamp, a UTF-8-correct NLS section, input validation, and
+the image record.
 
 == Selecting v2.2 vs v3
 
 === CLI
 
 Add one switch, `-u` (generate v3 UTF-8 output), following the
-existing single-letter switch pattern (`-i`, `-s`, `-x`, `-l`,
-`-o`, `-q`, `-wN`, `-X?`). `-u` is free in the current switch set.
+existing single-letter switch pattern. `-u` is free in the current
+switch set.
 
 * Default (no `-u`): v2.2, exactly as today.
 * `-u` with `-i`: v3 INF (`version 3.0`, header flag `$01`).
 * `-u` without `-i`: v3 HLP (`version 3.0`, header flag `$10`).
 * `-u?` prints help for the option, like `-l?` / `-w?`.
 
-No change to output naming: `-u file.ipf` writes `file.hlp` (or
-`file.inf` with `-i`), as today. There is no separate extension.
+No change to output naming or extensions.
+
+=== Locale resolution under `-u`
+
+`-u` selects the UTF-8 variant of the requested locale:
+
+* Locale `L` (from `-l`, or the default) resolves to the
+  `nlsconf.txt` row `L.UTF-8`. If `-l` already names a `.UTF-8`
+  row, it is used as-is.
+* If no `L.UTF-8` row exists, the compile fails with a fatal coded
+  error naming the missing row. There is no silent fallback to a
+  code-page row: its `.nls`/entity files would be decoded as UTF-8
+  and produce wrong bytes (e.g. the CP850 `0x07` bullet).
+* When `nlsconf.txt` is absent (the `<loc>.nls` + `entity.txt`
+  fallback in `LoadLocalizationAt`), `-u` looks for
+  `<loc>.UTF-8.nls` / `enti0000.txt`, with the same error if
+  missing.
+* `-l en_US.UTF-8` *without* `-u` keeps today's Open Watcom
+  behaviour (UTF-8 text in a 2.2-stamped file). `-u` stays the
+  single, explicit v3 switch. (Resolves revision 1's open question.)
+
+The port must ship the Open Watcom `*UTF8.nls` files, `enti0000.txt`,
+and the `.UTF-8` `nlsconf.txt` rows alongside the code-page sets.
 
 === Mode propagation
 
-Mirror the existing `SetInfMode` pattern (`FIsInf` on `TDocument`,
-flags set in the setter):
+Mirror the existing `SetInfMode` pattern:
 
 * `TDocument.SetUnicodeMode(AValue: Boolean)` / `IsUnicode`, set by
-  `TCompiler.Compile` from the `-u` switch, next to `SetInfMode`.
-* `SetUnicodeMode` stamps `FHeader.VersionHi := 3`,
-  `VersionLo := 0` (v2.2 stamps 2/2 in `TIpfHeader.Create`).
+  `TCompiler.Compile` from `-u`, next to `SetInfMode`.
+  `IParseContext.IsUnicode` exposes it to elements (needed by
+  `:artwork` and `:font`).
+* `SetUnicodeMode` stamps `FHeader.VersionHi := 3`, `VersionLo := 0`.
   Header flags (`$01`/`$10`) are untouched — INF vs HLP is
   orthogonal to version.
-* `TCompiler.LoadLocalizationAt` passes the mode to
-  `TNls.SetLocalization`; in v3 mode the `.nls` / entity files and
-  `nlsconf.txt` are read as UTF-8 and the converter is forced to
-  `CodePageForName('UTF-8')`, ignoring the converter field of the
-  `nlsconf.txt` row. Country and code-page fields are still read
-  from the row but the code page is overridden to `65001` (the
-  Windows code-page number for UTF-8) in the CountryDef.
-* Input decoding then needs no change: `Converter().Decode` with
-  the UTF-8 converter is the identity, so main-file, `:im`, and
-  `linkfile=` inputs are treated as UTF-8 automatically.
+* `TCompiler.LoadLocalizationAt` applies the locale resolution above
+  and passes the mode to `TNls`, which overrides the CountryDef code
+  page to `65001` (see <<codepage>>) and selects the UTF-8 grammar
+  tables (see <<nls-section>>).
 
-Open question (see <<open-questions>>): whether a `nlsconf.txt`
-row naming a `UTF-8` converter should imply v3 without `-u`.
-Recommendation: no — `-u` stays the single, explicit switch, so
-v2.2 remains the default even for UTF-8-capable locales.
+[[input-encoding]]
+=== Input encoding and validation
+
+The UTF-8 converter's `Decode` is currently the identity, so a
+Latin-1 or CP850 file compiled with `-u` would pass invalid UTF-8
+straight into the output. In v3:
+
+* `Decode` validates UTF-8 when `FIsUtf8` is set (rejecting overlong
+  forms, surrogates, `$C0`/`$C1`/`$F5`–`$FF`, truncated sequences,
+  and code points above U+10FFFF). Each invalid sequence becomes
+  U+FFFD and is reported once per file with a coded error giving
+  file and line. Recommendation: a warning-class error, so a stray
+  byte does not abort a large build, but the output is still valid
+  UTF-8.
+* A leading UTF-8 BOM (`EF BB BF`) is stripped from every decoded
+  file (main input, `:im`, `linkfile=`, `.nls`, entity files).
+  Today nothing strips it and U+FEFF would be glued to the first
+  token.
+* Validation also applies to `-l L.UTF-8` without `-u`. It only
+  changes output for invalid input, which the C++ reference (ICU)
+  already replaces with U+FFFD, so this is parity, not divergence.
+
+Compiling legacy code-page `.ipf` sources to v3 (decode with the
+locale's code page, encode as UTF-8) would need separate input and
+output converters in `TNls`. It is a non-goal for 3.0. If wanted
+later, add an input-encoding switch (e.g. `-e<converter>`) and an
+input converter alongside the output converter. The resource files
+need no such split, because UTF-8 versions already exist.
 
 == File structure changes
 
-The header (155 bytes) and extended header (64 bytes) are
-unchanged in size and field layout. The write order in
-`TDocument.Write` is unchanged. Only these things change in v3:
+The header (155 bytes) and extended header (64 bytes) are unchanged
+in size and field layout. The write order in `TDocument.Write` is
+unchanged. Only these things change in v3:
 
 [cols="1,2,2", options="header"]
 |===
 | Section | v2.2 | v3
 | Header version | `2, 2` | `3, 0`
 | Header flags | `$10` HLP / `$01` INF | unchanged
-| Header title (48-byte field) | code-page bytes, capped at 47 bytes | UTF-8 bytes, capped at 47 bytes
-| CountryDef code page | locale code page (e.g. 850) | `65001`
-| NLS grammar defs | SBCS bit tables (format 0) or DBCS ranges (format 1) | UTF-8 grammar defs — see <<nls-section>>
-| TOC titles | code-page bytes | UTF-8 bytes (255-byte cap unchanged)
-| Cell text | code-page literal runs + word indices | UTF-8 literal runs + word indices
-| Global dictionary words | code-page bytes, 254-byte cap | UTF-8 bytes, 254-byte cap
-| Index / synonyms / icmd | code-page bytes | UTF-8 bytes (caps unchanged)
-| String table, external files, fonts, controls, gnames | code-page bytes | UTF-8 bytes
-| FTS table | word-index based | unchanged
-| Bitmaps, control groups, child-pages table | binary | unchanged
+| Header title (48-byte field) | code-page bytes, ≤ 47 bytes | UTF-8, ≤ 47 bytes, cut on a code-point boundary
+| CountryDef code page | locale code page (e.g. 850; 0 for OW `.UTF-8` rows) | `65001`
+| NLS grammar defs | SBCS bit tables (format 0) or DBCS ranges (format 1) | UTF-8 bit tables (format 0) — <<nls-section>>
+| TOC titles | code-page bytes | UTF-8 (255-byte entry cap unchanged)
+| Cells | local-dictionary indices, control bytes, escapes | unchanged; text inside escape payloads is UTF-8
+| Global dictionary words | code-page bytes, 254-byte cap | UTF-8, 254-byte cap, cut on a code-point boundary
+| Index / synonyms / icmd | code-page bytes | UTF-8 (caps unchanged)
+| String table, external files, fonts, controls, gnames | code-page bytes | UTF-8
+| Font code page field | `:font codepage=` value | `65001` — <<fonts>>
+| Images | `'bM'` IBM bitmap records | `'bM'` records plus `'iM'` PNG/WebP records — <<images>>
+| FTS, control groups, child-pages table | — | unchanged
 |===
 
-Every length and cap in the format is already expressed in encoded
-bytes (dictionary word length byte, title 47 bytes, TOC 255 bytes,
-string-table length byte, `TCell` `UInt16` data length), so UTF-8
-words simply occupy more bytes for the same text — the same
-trade-off DBCS locales already have. No field widening is needed.
+=== Cells contain no literal text
 
-=== Audit: code-point counts vs byte counts
+Cell data is local-dictionary indices (`$00`–`$F9`), control bytes
+(`$FA`–`$FF`), and length-prefixed `$FF` escape sequences. Words live
+in the global dictionary. The only raw text in cells is inside escape
+payloads: external `:link` refids, `reftype=launch`/`inform` strings,
+and `:acviewport` DLL/object names. Valid UTF-8 never contains
+`$F5`–`$FF`, and escape payloads are length-prefixed anyway, so UTF-8
+cannot collide with control bytes.
 
-One place counts Unicode code points, not bytes: `:i1` text over
-255 code points errors (`ERR2_TEXTTOOLONG`), mirroring C++
-`std::wstring::size()`. In v3 the analogous, byte-based check
-(encoded length > 255) should apply, since the on-disk field is a
-length byte. All other length checks (`:link` external truncation,
-title, `:i2`/`:icmd` — intentionally unchecked, as in C++) are
-already byte-based. This is the only behavioural divergence the
-audit found; it belongs in the implementation milestone, not the
-format.
+Escape lengths are single bytes, so UTF-8 payloads reach the cap
+sooner. Milestone 77 made the external `:link` refid truncate on
+encoded bytes and code-point boundaries. The launch, inform, and
+`:acviewport` payload sites must be audited for the same behaviour
+(milestone 84).
+
+[[codepage]]
+=== CountryDef code page: 65001
+
+CountryDef's code page field is a `UInt16`. Candidates:
+
+* `0` — the Open Watcom precedent for `.UTF-8` rows. Ambiguous: it
+  reads as "unspecified".
+* `1208` — IBM's CCSID for UTF-8, used by OS/2's Unicode API. Only
+  meaningful in the IBM/OS/2 world, which is not a target.
+* `65001` — the most widely recognised numeric identifier for UTF-8
+  (Windows API, .NET, Python's `cp65001` alias, ICU alias tables).
+  **Chosen**, because v3 is a cross-platform format.
+
+The version field is authoritative; 65001 is a consistency check for
+readers. Country is taken from the `nlsconf.txt` row unchanged.
+
+[[fonts]]
+=== Font code page field
+
+Each font table entry (`fonts.pas`) stores a face name (33-byte
+field, ≤ 32 bytes), height, width, and code page. In v2.2,
+`:font codepage=` can switch the decoding of text under that font
+mid-document. In v3, text is always UTF-8, so:
+
+* The code page field is written as `65001` for every font.
+* An explicit `:font codepage=` other than 65001 reports a coded
+  warning (the value is ignored).
+* The face name is cut to 32 bytes on a code-point boundary.
+
+[[sizes]]
+=== Field sizes: no widening needed
+
+Every length in the format is already counted in encoded bytes, so
+UTF-8 fits without layout changes. Capacity shrinks for non-Latin
+scripts. UTF-8 uses 1 byte per ASCII character, 2 for Latin-1
+supplement, Greek, Cyrillic, Hebrew, and Arabic, and 3 for most of
+the BMP, including CJK:
+
+[cols="2,1,1,1,1", options="header"]
+|===
+| Field | Byte cap | ASCII chars | Cyrillic/Greek | CJK
+| Header title | 47 | 47 | 23 | 15
+| TOC entry title (255 − base, base ≈ 3–15) | ~240 | ~240 | ~120 | ~80
+| Global dictionary word | 254 | 254 | 127 | 84
+| `:i1` index text | 255 | 255 | 127 | 85
+| Synonym / string table / gname entry | 255 | 255 | 127 | 85
+| Escape payloads (launch, external refid) | ~250 | ~250 | ~125 | ~83
+| Font face name | 32 | 32 | 16 | 10
+|===
+
+Recommendation: *do not widen any field in 3.0.*
+
+* DBCS locales (CP943) already live with the same trade-off at 2
+  bytes per character, and the TOC, index, and dictionary limits are
+  comfortable even for CJK.
+* Widening a length byte to a word would change the TOC, index,
+  dictionary, and string-table layouts. That would break the main
+  goal of reusing the v2.2 offset and directory logic in the reader,
+  for little real benefit.
+* The header title is the only tight field (15 CJK characters). If a
+  longer title is needed later, the extended header has 16 reserved
+  bytes (`TIpfExtHeader.WriteTo` writes `PutZeros(16)`). A future
+  3.x could point one of them at an optional UTF-8 "long title" string,
+  with the 48-byte field kept as a truncated fallback. Reserved as an
+  extension point, not part of 3.0.
+
+The real requirement is *never splitting a UTF-8 sequence at a cap*.
+Add a single helper, `TCodePage.TruncateEncoded(S, MaxBytes)`, which
+cuts the converted byte string on a code-point boundary in UTF-8 mode
+and keeps today's byte-wise behaviour in code-page mode (v2.2 parity).
+Route every cap through it: title, TOC, dictionary, font face name,
+escape payloads, and `:hide` key phrases (which already have their
+own sequence-aware truncation from milestone 67 and should switch to
+the shared helper).
+
+=== `:i1` length check
+
+`:i1` text over 255 *code points* errors (`ERR2_TEXTTOOLONG`),
+mirroring C++ `std::wstring::size()`. In v3 the check becomes byte
+based (encoded length > 255), since the on-disk field is a length
+byte. v2.2 keeps the code-point check for parity.
 
 == NLS section design
 
 [[nls-section]]
-The NLS section is `CountryDef` (12 bytes: size, type `CONTROL` 0,
-format 0, value 256, country, code page, reserved) followed by two
-grammar definitions, `TEXT` (type 1) and `GRAPHIC` (type 2).
-Readers use the grammar defs to classify bytes when tokenizing
-cell text. Two existing shapes:
+The NLS section is `CountryDef` (12 bytes) followed by two grammar
+definitions, `TEXT` (type 1) and `GRAPHIC` (type 2). SBCS grammar
+defs (format 0) are 36 bytes: size word, type, format, and a 32-byte
+bit table (one bit per byte value, high-order bit first).
 
-* SBCS (format 0): 36 bytes — size word, type, format, 32-byte
-  bit table (one bit per byte value, high-order bit first).
-* DBCS (format 1): size word, type, format, variable list of
-  `UInt16` range words.
+=== What the tables mean
 
-=== Recommendation: format 0 bit tables derived from UTF-8
+Verified against `Nls::SbcsGrammarDef::setDefaultBits`
+(`cpp/nls.cpp:220`) and the `Grammar` / `Words=0-9+A-Z+a-z` section
+of every Open Watcom `.nls` file:
 
-UTF-8 byte classification is a fixed property of the encoding, so
-a format-0 bit table describes it exactly:
+* *TEXT* = word characters. Default: `0`–`9`, `A`–`Z`, `a`–`z`.
+* *GRAPHIC* = control and graphic symbols. Default: `$01`–`$1F` and
+  `$80`–`$FF`.
 
-* TEXT bits set for ASCII (`$00`–`$7F`) and lead bytes
-  (`$C2`–`$F4`; `$C0`/`$C1` excluded — overlong, `$F5`–`$FF`
-  invalid).
-* GRAPHIC bits set for continuation bytes (`$80`–`$BF`).
+Space and ASCII punctuation are in neither set. A reader uses these
+tables to tokenise words, for example to match search input against
+the dictionary. Revision 1's "TEXT = ASCII + lead bytes, GRAPHIC =
+continuation bytes" proposal was wrong. It would have made space and
+punctuation word characters and split every multi-byte character
+into a lead byte plus separate symbols.
 
-This reuses `WriteSbcsGrammarDef` unchanged; only the table
-contents differ. It keeps the section shape identical to SBCS
-files, and a v3 reader that understands UTF-8 can ignore the
-tables entirely. The tables are documentation-as-data: they let
-a byte-oriented tokenizer distinguish lead bytes from
-continuations without a UTF-8 decoder.
+The Open Watcom `.UTF-8` locales write these defaults unchanged.
+That marks every byte of a multi-byte character as GRAPHIC, so a
+byte-oriented tokeniser would never see `café` as one word.
+
+=== v3 tables
+
+[cols="1,3", options="header"]
+|===
+| Table | Bits set
+| TEXT | `0`–`9`, `A`–`Z`, `a`–`z` (as today) **plus** `$80`–`$BF` and `$C2`–`$F4`
+| GRAPHIC | `$01`–`$1F` only
+|===
+
+Every byte of a valid multi-byte UTF-8 character is then a word
+character, which is consistent with how the lexer already treats
+non-ASCII text (<<word-breaking>>). Invalid bytes (`$C0`, `$C1`,
+`$F5`–`$FF`) are in neither set. The section shape stays 84 bytes,
+and `WriteSbcsGrammarDef` is reused unchanged. `TNls.Write` gains a
+third branch (`IsUnicode`) before the existing `IsDBCS()` test,
+because the UTF-8 converter reports `IsDBCS = False`.
+
+The `Words=` ranges in `*UTF8.nls` (e.g. `jaJAUTF8.nls`'s full-width
+`０-９+Ａ-Ｚ+ａ-ｚ`) are code points, not bytes, and cannot be expressed
+in a byte table. They are ignored for v3, as the C++ ignores them for
+every non-DBCS converter.
 
 === Alternative: format 2 code-point ranges
 
-A new `format = 2` record carrying `UInt16`-pair code-point ranges
-(e.g. `0000–10FFFF` for TEXT, empty GRAPHIC) would mirror the DBCS
-shape but express Unicode ranges instead of byte ranges. It is
-more explicit about the text domain, but requires a new record
-type in every reader and buys nothing a UTF-8-aware reader does
-not already know. Rejected for v3.0; kept as the extension point
-if a future version needs per-script grammar tables.
+A new `format = 2` record carrying code-point ranges would express
+`Words=` exactly. Rejected for 3.0, because it needs a new record
+type in every reader. Kept as the extension point for per-script
+word classes in a later 3.x.
 
-=== Resource files
+[[word-breaking]]
+=== Known limitation: word breaking
 
-In v3 mode, `*.nls`, entity files, and `nlsconf.txt` are UTF-8.
-`TNls.LoadTextFile` already decodes through the converter, which
-is the identity for UTF-8, so no loader changes are needed beyond
-forcing the converter. Ship a UTF-8 `en_US` resource set alongside
-the code-page sets; locale selection by `-l` works unchanged.
+The lexer's `IsAlpha`/`IsPunct`/`IsSpace` (`lexer.pas:66–100`) are
+ASCII-only, so every non-ASCII character is part of a word:
+
+* `“quoted”`, `foo—bar`, `l’été`, and NBSP-joined text each become a
+  single dictionary word (with the punctuation inside it).
+* An unspaced CJK paragraph becomes one word, truncated at 254 bytes
+  (about 84 characters), which makes full-text search useless for it.
+
+This matches v2.2 behaviour and is out of scope for 3.0. A later
+milestone could add a Unicode-aware classifier in v3 mode only
+(general categories P*/Z* as separators, and per-character words
+for CJK ideographs), leaving v2.2 parity untouched. It changes the
+dictionary contents, not the format.
+
+[[images]]
+== Images: PNG and WebP
+
+=== Why this is not only a reader task
+
+The compiler parses every `:artwork` file. `bitmap.pas` accepts only
+Win16/Win32/OS/2 BMP, converts it to the IBM `'bM'` record (16-bit
+info header, palette, LZW blocks), and rejects anything else with
+"bad file format (signature)". The cell escape for `:artwork`
+carries a `UInt32` offset into the image section (`BitmapOffset`),
+and a reader at that offset must be able to identify the record. So
+v3 needs:
+
+* a compiler path that accepts PNG/WebP and stores them, and
+* a self-identifying record format the reader can dispatch on.
+
+The header's `ImageOffset`, the sorted/deduped name → offset map in
+`TDocument.MakeBitmaps`, the `IPFCARTWORK` search, and the
+`:artwork`/`:artlink` escapes are all unchanged.
+
+=== v3 image record
+
+PNG and WebP are already compressed and self-describing. Store them
+verbatim, after a small fixed header, instead of transcoding them:
+
+[cols="1,1,3", options="header"]
+|===
+| Offset | Type | Field
+| 0 | 2 bytes | Signature `'iM'` (distinct from the legacy `'bM'`)
+| 2 | `UInt8` | Format: `1` = PNG, `2` = WebP (other values reserved)
+| 3 | `UInt8` | Reserved, `0`
+| 4 | `UInt32` | Payload length in bytes
+| 8 | `UInt16` | Width in pixels
+| 10 | `UInt16` | Height in pixels
+| 12 | bytes | Payload: the original file bytes, unmodified
+|===
+
+* Format is detected by file signature, not by extension. PNG starts
+  with `89 50 4E 47 0D 0A 1A 0A`; WebP starts with `RIFF` and has
+  `WEBP` at offset 8. BMP (`BM`) still goes through the existing
+  converter and produces a `'bM'` record, so v3 files can mix both.
+* Width and height are read from the PNG `IHDR` chunk and from the
+  WebP `VP8 `/`VP8L`/`VP8X` chunk headers, so the reader can lay out
+  pages (and map `:artlink` pixel hotspots) before decoding. Images
+  larger than 65535 px in either dimension are an error.
+* The compiler validates only the signature and dimension headers.
+  It never decodes pixel data. A truncated or corrupt payload is the
+  reader's problem, but a missing or short header is a compile error.
+* In v2.2 mode, a PNG/WebP `:artwork` reports `ERR_OPENIMG`-class
+  "unsupported image format" and records offset 0, as other image
+  errors do today.
+* Transparency, colour profiles, and animation (animated WebP, APNG)
+  pass through untouched. The reader decides what to honour.
+  Recommendation for the reader: support alpha, and show the first
+  frame of animated images.
+
+Not chosen: transcoding PNG/WebP into `'bM'` records. That would let
+v2.2 viewers show the images, but it loses alpha, needs pixel
+decoders in the compiler, and grows the files. It is out of scope.
+
+[[reader-rules]]
+== Rules for readers
+
+The planned v2.2/v3 reader should apply:
+
+* `version_hi = 2`: decode text with the CountryDef code page,
+  switching per font when a font entry names a different code page.
+  CountryDef code page `0` together with a UTF-8-valid dictionary is
+  the Open Watcom `.UTF-8` hybrid and should be decoded as UTF-8.
+  Real-world v2.2 files use more code pages than the four embedded
+  UCM tables (for example 862, 866, 932, 949, 950, 1250–1252).
+* `version_hi = 3`: all text is UTF-8, regardless of the CountryDef
+  and font code page fields (which should be 65001).
+* `version_hi = 3`, any `version_lo`: accept. Minor versions only add
+  optional data (using reserved extended-header bytes or new record
+  formats) and never change existing layouts. A reader rejects
+  `version_hi > 3`.
+* Image records dispatch on signature: `'bM'` (legacy LZW bitmap) or
+  `'iM'` (format byte → PNG/WebP). Unknown signatures render as a
+  placeholder.
+* Legacy viewers (OS/2 `view.exe`, NewView) probably do not check the
+  version field and will show mojibake and missing images for v3
+  files. This is acceptable; v3 is opt-in.
+
+Cross-platform rules (both versions), since the reader runs on
+macOS, Linux, Windows, and FreeBSD:
+
+* *Font face names* are OS/2 names (`Helv`, `Tms Rmn`, `Courier`,
+  `System Proportional`, `System Monospaced`). Map them to generic
+  families (sans-serif, serif, monospace) and fall back to the
+  platform default. Never require the named font.
+* *External database names* (`:link database=`) and the
+  `extfiles` table hold DOS/OS/2-style names that are often upper
+  case (`FOO.INF`). Resolve them relative to the open file's
+  directory, trying an exact match first and then a case-insensitive
+  match, because Linux and FreeBSD file systems are case-sensitive.
+  Accept both `\` and `/` as separators.
+* *`reftype=launch` and `:acviewport`* name OS/2 programs and DLLs.
+  Never execute them by default. Show the target and let the
+  application opt in through a callback.
+* *Text and line endings*: v3 text is UTF-8 with no BOM and no
+  platform line endings in cells (breaks are control bytes), so no
+  conversion is needed.
+
+The compiler has a matching issue. `IPFCARTWORK`, `IPFCIMBED`, and
+`:im` lookups are case-sensitive on Linux and FreeBSD (and on
+case-sensitive macOS volumes), so a source written on a
+case-insensitive system may fail to find `Logo.png`. That is not
+v3-specific. A case-insensitive fallback in the search-path lookup is
+a candidate follow-up milestone.
 
 == Implementation plan
 
-Smallest-first TDD milestones, following the existing pattern
-(tests red → implement → green → commit). Estimated five
-milestones:
+Smallest-first TDD milestones (tests red → implement → green →
+commit):
 
-. *Milestone 81 — v3 mode plumbing.* `TDocument.SetUnicodeMode`,
-   header version stamping, `-u` switch parsing and usage text,
-   `LoadLocalizationAt` forcing the UTF-8 converter and code page
-   65001. Tests: header version bytes, flags with `-i`, converter
-   identity. No text-byte changes yet (default path untouched).
-. *Milestone 82 — v3 text bytes.* End-to-end: a document with
-   non-ASCII text (`é`, `•`, CJK) compiled with `-u` stores UTF-8
-   in the dictionary, cells, TOC title, and header title; a
-   v2.2 compile of the same source still stores code-page bytes.
-   Byte-exact assertions on `TOutBuffer` output.
-. *Milestone 83 — v3 NLS section.* UTF-8 grammar bit tables in
-   `TNls.Write`; CountryDef code page 65001; tests assert the
-   84-byte section shape and the exact lead/continuation bits.
-. *Milestone 84 — UTF-8 input end-to-end.* Main file, `:im`,
-   `linkfile=` in UTF-8 with no decoding step; `:i1` byte-based
-   255 check in v3; 254-byte dictionary word truncation on UTF-8
-   boundaries (never split a multi-byte sequence — see Risks).
-. *Milestone 85 — documentation.* `docs/plan.adoc` v3 section,
-   `CLAUDE.md` progress, usage text, and a v2.2-vs-v3
-   compatibility note.
+. *Milestone 81 — v3 mode plumbing.* `TDocument.SetUnicodeMode` /
+   `IParseContext.IsUnicode`, header version stamping, `-u`/`-u?`
+   switch and usage text, `L` → `L.UTF-8` locale resolution with the
+   missing-row fatal error, CountryDef code page 65001, and shipping
+   the Open Watcom UTF-8 resource files. Tests: header version bytes,
+   flags with `-i`, locale resolution, missing-row error, and no
+   change without `-u`.
+. *Milestone 82 — UTF-8 validation and truncation helper.* BOM
+   stripping, validating `Decode` with U+FFFD plus a coded warning,
+   and `TCodePage.TruncateEncoded` routed through the title, TOC,
+   dictionary, and font face name caps. Tests include a multi-byte
+   character straddling each cap, in both modes (v2.2 bytes
+   unchanged).
+. *Milestone 83 — v3 text bytes.* End-to-end: a document with `é`,
+   `•`, and CJK text, compiled with `-u`, stores UTF-8 in the
+   dictionary, TOC, header title, and string table; a v2.2 compile of
+   the same source still stores code-page bytes. `:i1` byte-based
+   check in v3; font code page 65001 and the `:font codepage=` warning.
+. *Milestone 84 — v3 NLS section and escape payloads.* UTF-8 grammar
+   tables (exact bits asserted, 84-byte shape) and the `IsUnicode`
+   branch in `TNls.Write`. Audit launch/inform/`:acviewport` payload
+   truncation for encoded length and code-point boundaries.
+. *Milestone 85 — PNG/WebP images.* Signature detection, PNG `IHDR`
+   and WebP `VP8`/`VP8L`/`VP8X` dimension parsing, the `'iM'` record,
+   and mixed BMP+PNG documents. The v2.2 unsupported-format error.
+   Tests use small checked-in fixture images.
+. *Milestone 86 — documentation.* `docs/plan.adoc` v3 section,
+   `CLAUDE.md` progress, usage text, and a v2.2-vs-v3 compatibility
+   note.
 
 == Testing plan
 
-* The existing 518 tests must pass unchanged — v2.2 is the
-  default and `-u` must not perturb it. This is the primary
-  regression guard.
-* New byte-exact tests in the style of `TestBuildWrite`:
-  version bytes, dictionary word bytes (`é` → `$C3 $A9`), cell
-  literal bytes, TOC title bytes, header title truncation at 47
-  UTF-8 bytes, NLS bit tables.
-* CLI tests: `-u` sets version 3.0; `-u -i` keeps flag `$01`;
-  `-u?` help; no `-u` keeps 2.2.
-* Round-trip sanity: compile the same source with and without
-  `-u`; assert only the version field, NLS section, and text
-  bytes differ, and that structure (offsets, counts) is otherwise
-  identical.
+* The existing 518 tests must pass unchanged. v2.2 is the default and
+  `-u` must not perturb it. This is the primary regression guard.
+* New byte-exact tests in the style of `TestBuildWrite`: version
+  bytes, dictionary word bytes (`é` → `$C3 $A9`), TOC title bytes,
+  header title truncation at 47 bytes on a code-point boundary, NLS
+  bit tables, CountryDef 65001, font code page, and `'iM'` image
+  records.
+* CLI tests: `-u` sets version 3.0; `-u -i` keeps flag `$01`; `-u?`
+  help; no `-u` keeps 2.2; `-u` with a locale lacking a `.UTF-8` row
+  fails.
+* Structural comparison: compile the same ASCII-only source with and
+  without `-u`, and assert that section order, counts, and sizes are
+  identical, and that only the version, CountryDef code page, grammar
+  bits, and font code pages differ. For non-ASCII sources, offsets
+  legitimately shift (UTF-8 text is longer), so compare counts and
+  section order only.
+* Later, once the reader exists, round-trip: compile with `-u`, read
+  the file back, and compare the decoded text with the source.
 
 == Risks and open questions
 
 [cols="1,3", options="header"]
 |===
 | Risk / question | Mitigation / decision
-| Truncation splitting a UTF-8 sequence (dictionary 254-byte cap, title 47, TOC 255) | Truncate on code-point boundaries in the UTF-8 converter path, mirroring the existing sequence-aware truncation in `:link` and `:hide` key phrases (milestones 77, 67). Add tests for a multi-byte character straddling each cap.
-| v2.2 viewers mis-render v3 files | Expected; the version field lets readers detect and refuse or route. Document prominently; do not attempt compatibility shims.
-| `nlsconf.txt` converter field ignored in v3 | Deliberate: `-u` forces UTF-8. A locale row with a `UTF-8` converter does *not* imply v3 (open question — decide in milestone 81; current recommendation: no).
-| Entity / bullet / label text from legacy code-page `.nls` files | v3 requires UTF-8 resource files; the default `en_US` set ships in UTF-8. Loading a code-page `.nls` under `-u` would silently produce wrong bytes — consider a warning if the file contains non-UTF-8 bytes.
-| Dictionary ordering with UTF-8 | Ordering is case-insensitive byte/code-point order on the Unicode string, as today; only serialization changes. No impact.
+| Truncation splitting a UTF-8 sequence | Shared `TruncateEncoded` helper (milestone 82), with tests at every cap.
+| Invalid UTF-8 input reaching the output | Validating `Decode`, U+FFFD replacement, coded warning (milestone 82).
+| Code-page resources loaded under `-u` | Prevented: `-u` resolves only `.UTF-8` rows and fails if one is missing.
+| Legacy viewers mis-render v3 files | Expected and accepted; v3 is opt-in. Readers follow <<reader-rules>>.
+| Poor search on CJK and Unicode punctuation | Known limitation (<<word-breaking>>); a v3-only lexer classifier is a candidate follow-up.
+| Header title only 15 CJK characters | Accepted for 3.0; extended-header reserved bytes are the long-title extension point.
+| PNG/WebP dimension parsing edge cases (VP8X, interlaced PNG) | Parse only the header chunks; fixture tests for each variant; payload stored verbatim.
+| Dictionary ordering with UTF-8 | Sorting is unchanged (on the Unicode string); only serialization changes. No impact.
 | FTS on UTF-8 words | FTS keys on dictionary indices, not bytes. Unchanged.
 |===
 
 == Compatibility matrix
 
-[cols="1,1,1", options="header"]
+[cols="1,1,1,1", options="header"]
 |===
-| Compiler mode | Header | Text encoding
-| default (v2.2) | 2.2, `$10`/`$01` | locale code page (SBCS/DBCS)
-| `-u` (v3) | 3.0, `$10`/`$01` | UTF-8
+| Compiler mode | Header | Text encoding | Images
+| default (v2.2) | 2.2, `$10`/`$01` | locale code page (SBCS/DBCS) | BMP → `'bM'`
+| `-l L.UTF-8` (Open Watcom hybrid) | 2.2, `$10`/`$01`, CountryDef cp 0 | UTF-8 | BMP → `'bM'`
+| `-u` (v3) | 3.0, `$10`/`$01`, CountryDef cp 65001 | UTF-8 | BMP → `'bM'`; PNG/WebP → `'iM'`
 |===
 
 v3 output is readable only by a v3-aware reader. v2.2 output is
