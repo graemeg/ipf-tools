@@ -698,3 +698,34 @@ fixture.
 | Header title or TOC tests depend on exact offsets | Compute expected offsets from section sizes rather than hard-coding where possible.
 | WebP header variants beyond the three listed (animation `ANIM`/`ANMF`) | `VP8X` always comes first in extended files and carries the canvas size, so animation needs no special case.
 |===
+
+== TODO — not included in this plan
+
+The design's Non-goals (`docs/unicode-v3-design.adoc`, "Non-goals")
+were deliberately left out of milestones 81–87. They are recorded
+here so "the plan is complete" is not read as "everything about v3
+is done":
+
+* *A v3 reader/viewer.* Compiler side only. The reader rules are in
+  the design's "Rules for readers"; the reader core is designed
+  separately in `docs/reader-core-design.adoc` (milestones R0–R8).
+  Until then, v3 files cannot be opened by existing viewers.
+* *Unicode-aware word breaking.* The lexer classifier stays
+  ASCII-only, so non-ASCII punctuation and unspaced CJK form single
+  dictionary words (truncated at 254 bytes). A v3-only classifier
+  (categories P*/Z* as separators, per-character words for CJK
+  ideographs) is a candidate follow-up; it changes dictionary
+  contents, not the format.
+* *Legacy code-page `.ipf` input to v3.* Input must already be
+  UTF-8. A later input-encoding switch (e.g. `-e<converter>`) with a
+  separate input converter in `TNls` would be needed.
+* *Unicode normalisation.* Sources are taken as written (NFC
+  recommended); NFC and NFD spellings are distinct dictionary words.
+* *Transcoding PNG/WebP to `'bM'`.* Payloads are stored verbatim in
+  `'iM'` records; pixel decoders in the compiler are out of scope.
+  Transparency, colour profiles, and animation pass through
+  untouched for the reader to honour.
+* *Widening any field width.* Header (155 bytes), extended header
+  (64 bytes), cell control bytes, dictionary/FTS/TOC/control-group
+  formats are unchanged in 3.0; the extended header's reserved
+  bytes are the extension point for a future long title.
