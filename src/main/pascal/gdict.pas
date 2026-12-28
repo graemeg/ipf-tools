@@ -144,9 +144,11 @@ var
   TextLen: Int;
 begin
   Encoded := ConvertText(Text);
+  if FConverter <> nil then
+    Encoded := FConverter.TruncateEncoded(Encoded, 254)
+  else if Length(Encoded) > 254 then
+    Encoded := Copy(Encoded, 0, 254);
   TextLen := Length(Encoded);
-  if TextLen > 254 then
-    TextLen := 254;
   Result := UInt32(TextLen + 1);
   AOut.PutByte(Byte(Result));
   if TextLen > 0 then

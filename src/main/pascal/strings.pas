@@ -73,7 +73,9 @@ begin
   for I := 0 to FTable.Count - 1 do
   begin
     Text := ConvertText(FTable.Items[I]);
-    if Length(Text) > 254 then
+    if FConverter <> nil then
+      Text := FConverter.TruncateEncoded(Text, 254)
+    else if Length(Text) > 254 then
       Text := Copy(Text, 0, 254);
     AOut.PutByte(Byte(Length(Text) + 1));
     AOut.PutString(Text);

@@ -137,6 +137,11 @@ type
     // Raises Exception when :userdoc. is missing or input ends
     // before :euserdoc.
     procedure ParseString(const ASource: string);
+    // Decodes raw input bytes for AFileName into Unicode: strips a
+    // leading BOM, sanitises invalid UTF-8 (recording ERR2_BADUTF8
+    // with the line of the first bad byte) when the converter is
+    // UTF-8, otherwise decodes through the converter.
+    function DecodeInput(const AFileName, ABytes: string): string;
     // Linearizes pages, builds local dictionaries and encodes cells.
     procedure Build;
     // Writes the .hlp file image into AOut (header rewritten last).
@@ -417,8 +422,9 @@ var
 begin
   FLexer := TLexer.Create(TStringInput.Create(ASource));
   FPages.Clear();
-  FErrors.Clear();
-  FErrorCodes.Clear();
+  // Errors are not cleared: DecodeInput (run before ParseString by
+  // TCompiler.Compile) records ERR2_BADUTF8 there. A fresh
+  // TDocument starts with an empty error list.
   FNameits.Clear();
   FTitle := '';
   FTitleSource := '';
@@ -921,9 +927,35 @@ begin
   AOut.PutString(FBitmapBlob);
 end;
 
+function TDocument.DecodeInput(const AFileName, ABytes: string): string;
+var
+  Stripped: string;
+  FirstBad: Int;
+  I: Int;
+  Line: Int;
+begin
+  Stripped := StripUtf8Bom(ABytes);
+  if FNls.Converter().IsUtf8() then
+  begin
+    Result := SanitizeUtf8(Stripped, FirstBad);
+    if FirstBad >= 0 then
+    begin
+      Line := 1;
+      for I := 0 to FirstBad - 1 do
+        if OrdAt(Stripped, I) = Ord(#10) then
+          Inc(Line);
+      RecordCodedErrorAt(ERR2_BADUTF8, AFileName, Line, 0, '');
+    end;
+  end
+  else
+    Result := FNls.Converter().Decode(Stripped);
+end;
+
 procedure TDocument.PushImbed(const AFileName: string);
 var
   I: Int;
+  Path: string;
+  Reader: TStreamReader;
   LastError: string;
 begin
   // The C++ original searches IPFCIMBED paths and throws a fatal
@@ -932,9 +964,15 @@ begin
   LastError := '';
   for I := 0 to FImbedPaths.Count - 1 do
   begin
+    Path := FImbedPaths.Items[I] + AFileName;
     try
-      FLexer.PushInput(TFileInput.CreateDecoded(
-        FImbedPaths.Items[I] + AFileName, FNls.Converter()));
+      Reader := TStreamReader.Create(TFileInputStream.Create(Path));
+      try
+        FLexer.PushInput(TFileInput.CreateFromText(Path,
+          DecodeInput(Path, Reader.ReadAll())));
+      finally
+        Reader.Free();
+      end;
       Exit;
     except
       on E: Exception do
@@ -950,10 +988,17 @@ begin
 end;
 
 procedure TDocument.PushLinkFile(const AFileName: string);
+var
+  Reader: TStreamReader;
 begin
   try
-    FLexer.PushInput(TFileInput.CreateDecoded(AFileName,
-      FNls.Converter()));
+    Reader := TStreamReader.Create(TFileInputStream.Create(AFileName));
+    try
+      FLexer.PushInput(TFileInput.CreateFromText(AFileName,
+        DecodeInput(AFileName, Reader.ReadAll())));
+    finally
+      Reader.Free();
+    end;
   except
     on E: Exception do
       RecordCodedErrorAt(ERR_OPEN, AFileName, 0, 0, E.Message);

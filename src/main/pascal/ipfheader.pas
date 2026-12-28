@@ -128,6 +128,7 @@ end;
 procedure TIpfHeader.WriteTo(AOut: TOutBuffer);
 var
   I: Int;
+  Encoded: string;
   TitleLen: Int;
 begin
   AOut.Seek(0);
@@ -164,12 +165,16 @@ begin
   AOut.PutDWord(NlsSize);
   AOut.PutDWord(ExtOffset);
   AOut.PutZeros(12);
-  TitleLen := Length(ConvertText(FTitle));
+  Encoded := ConvertText(FTitle);
   // setTitle: strncpy(TITLE_SIZE - 1) plus a NUL terminator.
-  if TitleLen > TitleSize - 1 then
-    TitleLen := TitleSize - 1;
+  // TruncateEncoded keeps a UTF-8 sequence intact in UTF-8 mode.
+  if FConverter <> nil then
+    Encoded := FConverter.TruncateEncoded(Encoded, TitleSize - 1)
+  else if Length(Encoded) > TitleSize - 1 then
+    Encoded := Copy(Encoded, 0, TitleSize - 1);
+  TitleLen := Length(Encoded);
   if TitleLen > 0 then
-    AOut.PutString(Copy(ConvertText(FTitle), 0, TitleLen));
+    AOut.PutString(Encoded);
   AOut.PutZeros(TitleSize - TitleLen);
 end;
 

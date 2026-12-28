@@ -382,8 +382,7 @@ begin
       LoadLocalization(Doc);
       // Input files are stored in the locale codepage; decode to
       // Unicode before parsing, as IpfFile does in the C++.
-      Doc.ParseString(Doc.NlsTable().Converter().Decode(
-        Reader.ReadAll()));
+      Doc.ParseString(Doc.DecodeInput(FInputFile, Reader.ReadAll()));
     finally
       Reader.Free();
     end;

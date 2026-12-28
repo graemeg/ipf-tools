@@ -22,6 +22,14 @@ uses
   function Utf8SeqLen(B: Byte): Int;
   // Append code point Cp to S as UTF-8.
   procedure AppendUtf8(var S: string; Cp: UInt32);
+  // Removes a leading UTF-8 byte order mark.
+  function StripUtf8Bom(const S: string): string;
+  // Returns S with each invalid UTF-8 byte replaced by U+FFFD.
+  // AFirstBad is the byte offset of the first invalid byte, or -1
+  // when S is valid (returned unchanged). Rejects overlongs,
+  // surrogates, code points above U+10FFFF and truncated
+  // sequences (RFC 3629 second-byte ranges).
+  function SanitizeUtf8(const S: string; var AFirstBad: Int): string;
 
 implementation
 
@@ -124,6 +132,102 @@ begin
     S := S + Chr(Byte($80 or ((Cp shr 12) and $3F)));
     S := S + Chr(Byte($80 or ((Cp shr 6) and $3F)));
     S := S + Chr(Byte($80 or (Cp and $3F)));
+  end;
+end;
+
+function StripUtf8Bom(const S: string): string;
+begin
+  if (Length(S) >= 3) and (OrdAt(S, 0) = $EF) and
+     (OrdAt(S, 1) = $BB) and (OrdAt(S, 2) = $BF) then
+    Result := Copy(S, 3, Length(S) - 3)
+  else
+    Result := S;
+end;
+
+// First pass validates without building anything: valid input (the
+// common case) is returned unchanged. The second pass rebuilds only
+// when a bad byte was found.
+function SanitizeUtf8(const S: string; var AFirstBad: Int): string;
+var
+  I: Int;
+  J: Int;
+  N: Int;
+  B: Byte;
+  B1: Byte;
+  Ok: Boolean;
+begin
+  AFirstBad := -1;
+  I := 0;
+  while I < Length(S) do
+  begin
+    B := OrdAt(S, I);
+    N := Utf8SeqLen(B);
+    Ok := (N > 0) and (I + N <= Length(S));
+    if Ok and (N > 1) then
+    begin
+      B1 := OrdAt(S, I + 1);
+      if B = $E0 then
+        Ok := (B1 >= $A0) and (B1 <= $BF)
+      else if B = $ED then
+        Ok := (B1 >= $80) and (B1 <= $9F)
+      else if B = $F0 then
+        Ok := (B1 >= $90) and (B1 <= $BF)
+      else if B = $F4 then
+        Ok := (B1 >= $80) and (B1 <= $8F)
+      else
+        Ok := (B1 and $C0) = $80;
+      for J := 2 to N - 1 do
+        if (OrdAt(S, I + J) and $C0) <> $80 then
+          Ok := False;
+    end;
+    if Ok then
+      Inc(I, N)
+    else
+    begin
+      if AFirstBad < 0 then
+        AFirstBad := I;
+      Inc(I);
+    end;
+  end;
+  if AFirstBad < 0 then
+  begin
+    Result := S;
+    Exit;
+  end;
+  Result := '';
+  I := 0;
+  while I < Length(S) do
+  begin
+    B := OrdAt(S, I);
+    N := Utf8SeqLen(B);
+    Ok := (N > 0) and (I + N <= Length(S));
+    if Ok and (N > 1) then
+    begin
+      B1 := OrdAt(S, I + 1);
+      if B = $E0 then
+        Ok := (B1 >= $A0) and (B1 <= $BF)
+      else if B = $ED then
+        Ok := (B1 >= $80) and (B1 <= $9F)
+      else if B = $F0 then
+        Ok := (B1 >= $90) and (B1 <= $BF)
+      else if B = $F4 then
+        Ok := (B1 >= $80) and (B1 <= $8F)
+      else
+        Ok := (B1 and $C0) = $80;
+      for J := 2 to N - 1 do
+        if (OrdAt(S, I + J) and $C0) <> $80 then
+          Ok := False;
+    end;
+    if Ok then
+    begin
+      Result := Result + Copy(S, I, N);
+      Inc(I, N);
+    end
+    else
+    begin
+      Result := Result + Chr(Byte($EF)) + Chr(Byte($BF)) + Chr(Byte($BD));
+      Inc(I);
+    end;
   end;
 end;
 

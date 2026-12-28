@@ -102,7 +102,9 @@ begin
   for I := 0 to FNames.Count - 1 do
   begin
     Name := ConvertText(FNames.Items[I]);
-    if Length(Name) > 32 then
+    if FConverter <> nil then
+      Name := FConverter.TruncateEncoded(Name, 32)
+    else if Length(Name) > 32 then
       Name := Copy(Name, 0, 32);
     AOut.PutString(Name);
     AOut.PutZeros(33 - Length(Name));

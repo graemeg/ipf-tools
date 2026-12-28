@@ -123,13 +123,19 @@ end;
 function TNls.LoadTextFile(const APath: string): string;
 var
   Reader: TStreamReader;
+  Bytes: string;
+  Bad: Int;
 begin
   Reader := TStreamReader.Create(TFileInputStream.Create(APath));
   try
-    Result := FConverter.Decode(Reader.ReadAll());
+    Bytes := StripUtf8Bom(Reader.ReadAll());
   finally
     Reader.Free();
   end;
+  if FConverter.IsUtf8() then
+    Result := SanitizeUtf8(Bytes, Bad) // no error report: resource files are ours
+  else
+    Result := FConverter.Decode(Bytes);
 end;
 
 procedure TNls.SetUnicodeMode(AValue: Boolean);

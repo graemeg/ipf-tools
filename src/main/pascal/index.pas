@@ -197,11 +197,17 @@ begin
     if Length1 > 255 then
     begin
       Length1 := 255;
-      SortKey := Copy(SortKey, 0, 254);
+      if FConverter <> nil then
+        SortKey := FConverter.TruncateEncoded(SortKey, 254)
+      else
+        SortKey := Copy(SortKey, 0, 254);
     end;
   end;
   if Length1 + Length(Text) > 255 then
-    Text := Copy(Text, 0, 255 - Length1);
+    if FConverter <> nil then
+      Text := FConverter.TruncateEncoded(Text, 255 - Length1)
+    else
+      Text := Copy(Text, 0, 255 - Length1);
   Flags := 0;
   if FKind = ikPrimary then
     Flags := Flags or 1
@@ -270,7 +276,9 @@ begin
   for I := 0 to FWords.Count - 1 do
   begin
     Word := ConvertText(FWords.Items[I]);
-    if Length(Word) > 255 then
+    if FConverter <> nil then
+      Word := FConverter.TruncateEncoded(Word, 255)
+    else if Length(Word) > 255 then
       Word := Copy(Word, 0, 255);
     AOut.PutByte(Byte(Length(Word)));
     AOut.PutString(Word);

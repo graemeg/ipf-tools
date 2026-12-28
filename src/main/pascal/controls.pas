@@ -119,7 +119,9 @@ var
   Text: string;
 begin
   Text := ConvertText(FText);
-  if Length(Text) > 255 then
+  if FConverter <> nil then
+    Text := FConverter.TruncateEncoded(Text, 255)
+  else if Length(Text) > 255 then
     Text := Copy(Text, 0, 255);
   AOut.PutWord(1);
   AOut.PutWord(FRes);

@@ -77,6 +77,7 @@ type
     ERR2_TEXTTOOLONG,
     ERR2_SUBNOTGLOBAL,
     ERR2_INOTEXT,
+    ERR2_BADUTF8,
     ERR2_LAST,
     // Class 3 errors
     ERR3_DUPID,
@@ -186,6 +187,7 @@ begin
     ERR2_SUBNOTGLOBAL: Result :=
       'Subindexes of a global index must be global, too';
     ERR2_INOTEXT: Result := 'An index entry requires text';
+    ERR2_BADUTF8: Result := 'Invalid UTF-8 sequence replaced with U+FFFD';
     ERR2_LAST: Result := 'Last level 2 error code';
     ERR3_DUPID: Result := 'This id or name is already in use';
     ERR3_DUPRES: Result := 'This res number is already in use';

@@ -137,7 +137,9 @@ begin
   for I := 0 to FNames.Count - 1 do
   begin
     Name := ConvertText(FNames.Items[I]);
-    if Length(Name) > 254 then
+    if FConverter <> nil then
+      Name := FConverter.TruncateEncoded(Name, 254)
+    else if Length(Name) > 254 then
       Name := Copy(Name, 0, 254);
     AOut.PutByte(Byte(Length(Name) + 1));
     AOut.PutString(Name);

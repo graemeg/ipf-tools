@@ -9433,7 +9433,10 @@ begin
   if Length(EncodedTitle) > MaxTitleLen then
   begin
     FContext.RecordError('TOC entry title too long; truncated');
-    EncodedTitle := Copy(EncodedTitle, 0, MaxTitleLen);
+    if FConverter <> nil then
+      EncodedTitle := FConverter.TruncateEncoded(EncodedTitle, MaxTitleLen)
+    else
+      EncodedTitle := Copy(EncodedTitle, 0, MaxTitleLen);
   end;
   FComputedTocSize := TocBaseSize() + Length(EncodedTitle);
   AOut.PutByte(Byte(FComputedTocSize));

@@ -42,6 +42,10 @@ type
     function Convert(const S: string): string;
     // Codepage bytes -> Unicode (UTF-8 string).
     function Decode(const Bytes: string): string;
+    // Cuts already-encoded bytes to at most AMax bytes. In UTF-8
+    // mode the cut never splits a sequence; in code-page mode it
+    // is a plain byte cut.
+    function TruncateEncoded(const AEncoded: string; AMax: Int): string;
   end;
 
   function CodePageForName(const AName: string): TCodePage;
@@ -281,6 +285,20 @@ begin
         Result := Result + Chr(FSubBytes[1]);
     end;
   end;
+end;
+
+function TCodePage.TruncateEncoded(const AEncoded: string;
+  AMax: Int): string;
+var
+  Cut: Int;
+begin
+  if Length(AEncoded) <= AMax then
+    Exit(AEncoded);
+  Cut := AMax;
+  if FIsUtf8 then
+    while (Cut > 0) and ((OrdAt(AEncoded, Cut) and $C0) = $80) do
+      Dec(Cut);
+  Result := Copy(AEncoded, 0, Cut);
 end;
 
 function TCodePage.Decode(const Bytes: string): string;

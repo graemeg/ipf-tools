@@ -62,6 +62,9 @@ type
     constructor Create(const APath: string);
     constructor CreateDecoded(const APath: string;
       AConverter: TCodePage);
+    // Takes already-decoded text (TDocument.DecodeInput has done
+    // the BOM/UTF-8 handling) and records the source file name.
+    constructor CreateFromText(const APath, AText: string);
   end;
 
 implementation
@@ -96,6 +99,12 @@ begin
   finally
     Reader.Free();
   end;
+end;
+
+constructor TFileInput.CreateFromText(const APath, AText: string);
+begin
+  inherited Create(AText);
+  FFileName := APath;
 end;
 
 constructor TStringInput.CreateDecoded(const AData: string;
