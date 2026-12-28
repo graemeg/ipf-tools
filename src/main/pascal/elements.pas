@@ -57,6 +57,9 @@ type
     function IsInf: Boolean;
     // True when compiling v3 UTF-8 output (the -u switch).
     function IsUnicode: Boolean;
+    // Length of S in output (encoded) bytes via the locale
+    // converter, e.g. UTF-8 bytes in v3 mode.
+    function EncodedLength(const S: string): Int;
     // Deepest heading level that starts a new page (default 3).
     function HeaderCutOff: Int;
     // Sets the heading cut-off (Hn toc= attribute, Document::
@@ -6339,7 +6342,15 @@ begin
         end;
       end
       else if Key = 'codepage' then
-        CodePage := WcstoulWord(Value)
+      begin
+        CodePage := WcstoulWord(Value);
+        // v3 output is always UTF-8: any other code page is
+        // ignored (AddFont forces 65001), with a warning.
+        if FContext.IsUnicode() and (CodePage <> 65001) then
+          FContext.RecordCodedErrorAt(ERR2_VALUE,
+            FContext.SourceFileName(), Tok.Line, Tok.Col,
+            'codepage ignored in v3 output');
+      end
       else
         FContext.RecordCodedErrorAt(ERR1_ATTRNOTDEF,
           FContext.SourceFileName(), Tok.Line, Tok.Col, Key);
@@ -6686,7 +6697,11 @@ begin
   Tok := ReadIndexLine(FContext, FContext.NextToken(), Text);
   if Text = '' then
     FContext.RecordCodedError(ERR2_INOTEXT, Self, '')
-  else if CharCount(Text) > 255 then
+  else if FContext.IsUnicode() and
+    (FContext.EncodedLength(Text) > 255) then
+    // v3: the 255 limit applies to encoded (UTF-8) bytes.
+    FContext.RecordCodedError(ERR2_TEXTTOOLONG, Self, '')
+  else if (not FContext.IsUnicode()) and (CharCount(Text) > 255) then
     // I1::parse: ERR2_TEXTTOOLONG when text.size() > 255
     // (wstring length, i.e. codepoints, not UTF-8 bytes).
     FContext.RecordCodedError(ERR2_TEXTTOOLONG, Self, '');

@@ -162,6 +162,9 @@ type
     procedure SetUnicodeMode(AValue: Boolean);
     // True when compiling v3 UTF-8 output.
     function IsUnicode: Boolean;
+    // Length of S in output (encoded) bytes via the locale
+    // converter (IParseContext.EncodedLength).
+    function EncodedLength(const S: string): Int;
     function PageCount: Int;
     function PageAt(AIndex: Int): TPage;
     function ErrorCount: Int;
@@ -830,6 +833,14 @@ begin
   Result := FIsUnicode;
 end;
 
+function TDocument.EncodedLength(const S: string): Int;
+begin
+  if FNls.Converter() <> nil then
+    Result := Length(FNls.Converter().Convert(S))
+  else
+    Result := Length(S);
+end;
+
 function TDocument.HpnPeek: Int;
 begin
   if FLevelStack.Count = 0 then
@@ -1172,6 +1183,11 @@ end;
 function TDocument.AddFont(const AFaceName: string; AHeight, AWidth,
   ACodePage: UInt16): Byte;
 begin
+  // v3 output is always UTF-8: force 65001 so dedup uses the
+  // effective code page (a codepage=850 and a codepage=437
+  // declaration of the same font collapse into one entry).
+  if FIsUnicode then
+    ACodePage := 65001;
   if not FFonts.Add(AFaceName, AHeight, AWidth, ACodePage, Result) then
   begin
     RecordCodedErrorAt(ERR2_FONTS, '', 0, 0, AFaceName);
