@@ -33,6 +33,9 @@ type
     FDbcsRanges: TList<UInt16>;
     FGrammarChars: string;
     FDoGrammar: Boolean;
+    // v3 UTF-8 output (the -u switch): converter is the identity
+    // UTF-8 converter and the CountryDef code page is 65001.
+    FUnicode: Boolean;
     function LoadTextFile(const APath: string): string;
     procedure AddGrammarItem(AChr1, AChr2: UInt32);
     procedure ProcessGrammar(const AValue: string);
@@ -44,6 +47,12 @@ type
     // CountryDef::nlsConfig), install the ICU converter, then load
     // the locale's .nls and entity files. Raises Exception when
     // nlsconf.txt cannot be read or no line matches.
+    // Enables v3 UTF-8 mode: installs the identity UTF-8
+    // converter and forces the code page to 65001. The built-in
+    // defaults are already Unicode, so a v3 compile with no
+    // resource files works.
+    procedure SetUnicodeMode(AValue: Boolean);
+    function IsUnicode: Boolean;
     procedure SetLocalization(const ALoc, AConfigDir: string);
     // Raises Exception when the key is not in the entity table.
     function EntityChar(const AKey: string): string;
@@ -123,6 +132,22 @@ begin
   end;
 end;
 
+procedure TNls.SetUnicodeMode(AValue: Boolean);
+begin
+  FUnicode := AValue;
+  if AValue then
+  begin
+    FConverter.Free();
+    FConverter := CodePageForName('UTF-8');
+    FCodePage := 65001;
+  end;
+end;
+
+function TNls.IsUnicode: Boolean;
+begin
+  Result := FUnicode;
+end;
+
 procedure TNls.SetLocalization(const ALoc, AConfigDir: string);
 var
   Path: string;
@@ -183,8 +208,9 @@ begin
     if FieldCount < 6 then
       Continue;
     // First line matching the locale or 'default' wins, as in
-    // CountryDef::nlsConfig.
-    if (Fields[0] = ALoc) or (Fields[0] = 'default') then
+    // CountryDef::nlsConfig. In unicode mode only an exact locale
+    // match counts: the default row is never a UTF-8 fallback.
+    if (Fields[0] = ALoc) or ((not FUnicode) and (Fields[0] = 'default')) then
     begin
       Found := True;
       if not ParseUInt(Fields[4], CountryVal) then
@@ -193,6 +219,12 @@ begin
         CodePageVal := 850;
       FConverter.Free();
       FConverter := CodePageForName(Fields[3]);
+      if FUnicode then
+      begin
+        if not FConverter.IsUtf8() then
+          raise Exception.Create('Locale ' + ALoc + ' is not a UTF-8 locale');
+        CodePageVal := 65001;
+      end;
       FCountry := UInt16(CountryVal);
       FCodePage := UInt16(CodePageVal);
       if AConfigDir = '' then
@@ -204,7 +236,10 @@ begin
     end;
   end;
   if not Found then
-    raise Exception.Create('No nlsconf.txt entry for locale: ' + ALoc);
+    if FUnicode then
+      raise Exception.Create('No nlsconf.txt entry for UTF-8 locale: ' + ALoc)
+    else
+      raise Exception.Create('No nlsconf.txt entry for locale: ' + ALoc);
 end;
 
 function TNls.EntityChar(const AKey: string): string;

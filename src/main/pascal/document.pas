@@ -86,6 +86,9 @@ type
     // INF-style output (the -i switch): header flag 0x01, no name
     // map, and ids/names are not interned (Document::isInf).
     FIsInf: Boolean;
+    // v3 UTF-8 output (the -u switch): header version 3.0 and the
+    // identity UTF-8 converter in the NLS table.
+    FIsUnicode: Boolean;
     // Total size written by WriteChildWindows (child-pages table).
     FChildPagesSize: UInt32;
     procedure RebuildSearchPaths(AList: TList<string>;
@@ -149,6 +152,11 @@ type
     procedure SetInfMode(AValue: Boolean);
     // True when compiling an INF-style file.
     function IsInf: Boolean;
+    // Selects v3 UTF-8 output (header version 3.0); set from the
+    // -u switch before localization is loaded.
+    procedure SetUnicodeMode(AValue: Boolean);
+    // True when compiling v3 UTF-8 output.
+    function IsUnicode: Boolean;
     function PageCount: Int;
     function PageAt(AIndex: Int): TPage;
     function ErrorCount: Int;
@@ -793,6 +801,27 @@ end;
 function TDocument.IsInf: Boolean;
 begin
   Result := FIsInf;
+end;
+
+procedure TDocument.SetUnicodeMode(AValue: Boolean);
+begin
+  FIsUnicode := AValue;
+  FNls.SetUnicodeMode(AValue);
+  if AValue then
+  begin
+    FHeader.VersionHi := 3;
+    FHeader.VersionLo := 0;
+  end
+  else
+  begin
+    FHeader.VersionHi := 2;
+    FHeader.VersionLo := 2;
+  end;
+end;
+
+function TDocument.IsUnicode: Boolean;
+begin
+  Result := FIsUnicode;
 end;
 
 function TDocument.HpnPeek: Int;

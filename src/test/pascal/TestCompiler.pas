@@ -23,6 +23,8 @@ type
     procedure TestParseNoArgsIsUsageError;
     procedure TestParseMissingOptionArgIsUsageError;
     procedure TestParseInfoRequest;
+    procedure TestParseUnicodeSwitch;
+    procedure TestParseUnicodeInfoRequest;
     procedure TestDefaultOutputFileNames;
     procedure TestCompileWritesHspFile;
   procedure TestCompileDecodesCp850Input;
@@ -175,6 +177,29 @@ begin
   AssertTrue(C.InfoMessage() <> '');
   C := TCompiler.Create();
   AssertEquals(2, C.ParseCommandLine(Args(['-l?', 'sample.ipf'])));
+end;
+
+procedure TTestCompiler.TestParseUnicodeSwitch;
+var
+  C: TCompiler;
+begin
+  AssertTrue(not TCompiler.Create().Unicode());
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-u', 'sample.ipf'])));
+  AssertTrue(C.Unicode());
+  C := TCompiler.Create();
+  AssertEquals(0, C.ParseCommandLine(Args(['-U', 'sample.ipf'])));
+  AssertTrue(C.Unicode());
+end;
+
+procedure TTestCompiler.TestParseUnicodeInfoRequest;
+var
+  C: TCompiler;
+begin
+  C := TCompiler.Create();
+  AssertEquals(2, C.ParseCommandLine(Args(['-u?', 'sample.ipf'])));
+  AssertTrue(Pos('v3', C.InfoMessage()) >= 0);
+  AssertTrue(not C.Unicode());
 end;
 
 procedure TTestCompiler.TestDefaultOutputFileNames;

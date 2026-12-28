@@ -28,6 +28,8 @@ type
     FPrintBanner: Boolean;
     FSearch: Boolean;
     FXRef: Boolean;
+    // v3 UTF-8 output (the -u switch).
+    FUnicode: Boolean;
     FInfoMessage: string;
     // Loads localization from the WIPFC environment directory.
     procedure LoadLocalization(ADoc: TDocument);
@@ -57,6 +59,10 @@ type
     function Banner: Boolean;
     function Searchable: Boolean;
     function XRef: Boolean;
+    function Unicode: Boolean;
+    // 'en_US' -> 'en_US.UTF-8'; names already ending in '.UTF-8'
+    // are unchanged (the -u locale resolution).
+    static function UnicodeLocale(const ALoc: string): string;
     function InfoMessage: string;
     procedure PrintBanner;
     procedure PrintUsage;
@@ -81,6 +87,7 @@ begin
   FPrintBanner := True;
   FSearch := True;
   FXRef := False;
+  FUnicode := False;
   FInfoMessage := '';
 end;
 
@@ -122,6 +129,22 @@ end;
 function TCompiler.XRef: Boolean;
 begin
   Result := FXRef;
+end;
+
+function TCompiler.Unicode: Boolean;
+begin
+  Result := FUnicode;
+end;
+
+static function TCompiler.UnicodeLocale(const ALoc: string): string;
+const
+  Suffix = '.UTF-8';
+begin
+  if (Length(ALoc) >= Length(Suffix)) and
+     (Copy(ALoc, Length(ALoc) - Length(Suffix), Length(Suffix)) = Suffix) then
+    Result := ALoc
+  else
+    Result := ALoc + Suffix;
 end;
 
 function TCompiler.InfoMessage: string;
@@ -192,6 +215,17 @@ begin
           end;
         Ord('I'), Ord('i'):
           FOutputType := INF;
+        Ord('U'), Ord('u'):
+          begin
+            if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
+            begin
+              FInfoMessage := '-u generates v3 output: UTF-8 text, version 3.0.' +
+                #10 + 'Requires an xx_YY.UTF-8 locale in nlsconf.txt.';
+              Result := 2;
+            end
+            else
+              FUnicode := True;
+          end;
         Ord('L'), Ord('l'):
           begin
             if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
@@ -297,6 +331,7 @@ procedure TCompiler.LoadLocalizationAt(ADoc: TDocument;
   const ABase: string);
 var
   Base: string;
+  Loc: string;
   Path: string;
 begin
   if ABase = '' then
@@ -304,18 +339,24 @@ begin
   Base := ABase;
   if OrdAt(Base, Length(Base) - 1) <> Ord('/') then
     Base := Base + '/';
+  Loc := FLocalization;
+  if FUnicode then
+    Loc := UnicodeLocale(Loc);
   if FileExists(Base + 'nlsconf.txt') then
   begin
     // As in Nls::setLocalization, the config file drives the
     // converter, country, code page and resource file names.
-    ADoc.NlsTable().SetLocalization(FLocalization, Copy(Base, 0,
+    ADoc.NlsTable().SetLocalization(Loc, Copy(Base, 0,
       Length(Base) - 1));
     Exit;
   end;
-  Path := Base + FLocalization + '.nls';
+  Path := Base + Loc + '.nls';
   if FileExists(Path) then
     ADoc.NlsTable().LoadNlsFile(Path);
-  Path := Base + 'entity.txt';
+  if FUnicode then
+    Path := Base + 'enti0000.txt'
+  else
+    Path := Base + 'entity.txt';
   if FileExists(Path) then
     ADoc.NlsTable().LoadEntityFile(Path);
 end;
@@ -336,6 +377,7 @@ begin
       Doc := TDocument.Create();
       Doc.SetSearchable(FSearch);
       Doc.SetInfMode(FOutputType = INF);
+      Doc.SetUnicodeMode(FUnicode);
       Doc.SetWarningLevel(FWarningLevel);
       LoadLocalization(Doc);
       // Input files are stored in the locale codepage; decode to
@@ -381,6 +423,7 @@ begin
   WriteLn();
   WriteLn('Switches');
   WriteLn('-i  generate outfile.inf instead of outfile.hlp');
+  WriteLn('-u  generate v3 output (UTF-8 text, PNG/WebP images)');
   WriteLn('-s  do not generate full text search tables');
   WriteLn('-x  generate and display cross-reference list');
   WriteLn();

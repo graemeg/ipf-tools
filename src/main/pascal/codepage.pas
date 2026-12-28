@@ -36,6 +36,7 @@ type
   public
     constructor Create(const AName: string);
     function IsDBCS: Boolean;
+    function IsUtf8: Boolean;
     function Name: string;
     // Unicode (UTF-8 string) -> codepage bytes.
     function Convert(const S: string): string;
@@ -107,6 +108,11 @@ end;
 function TCodePage.IsDBCS: Boolean;
 begin
   Result := FIsDbcs;
+end;
+
+function TCodePage.IsUtf8: Boolean;
+begin
+  Result := FIsUtf8;
 end;
 
 function TCodePage.Name: string;

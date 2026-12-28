@@ -55,6 +55,8 @@ type
     // heading/footnote ids and names are not interned into the
     // global dictionary and global indexes are not recorded.
     function IsInf: Boolean;
+    // True when compiling v3 UTF-8 output (the -u switch).
+    function IsUnicode: Boolean;
     // Deepest heading level that starts a new page (default 3).
     function HeaderCutOff: Int;
     // Sets the heading cut-off (Hn toc= attribute, Document::
