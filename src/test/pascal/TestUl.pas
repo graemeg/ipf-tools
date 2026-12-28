@@ -3,7 +3,7 @@ unit TestUl;
 interface
 
 uses
-  SysUtils, blaise.testing, document, cell;
+  SysUtils, blaise.testing, document, elements, cell;
 
 type
   TTestUl = class(TTestCase)
@@ -21,6 +21,7 @@ type
     procedure TestCompactLiEmitsLineBreak;
     procedure TestPlainLiEmitsEndParagraph;
     procedure TestNestedUlEndsWithoutLineBreak;
+    procedure TestUlUnknownTagReturnsToParent;
   end;
 
 implementation
@@ -245,6 +246,28 @@ begin
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, CountByte(D.CellAt(0).EncodedText, CellLineBreak));
+end;
+
+procedure TTestUl.TestUlUnknownTagReturnsToParent;
+var
+  D: TDocument;
+  I: Int;
+  HasNoEndList: Boolean;
+begin
+  // :p inside :ul: Ul::parse reports ERR1_NOENDLIST and returns
+  // the token unconsumed, so the heading parses :p as its child.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':ul.' + #10 +
+    ':li. one' + #10 +
+    ':p. After the list.' + #10 +
+    ':euserdoc.' + #10);
+  HasNoEndList := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos('end the list is missing', D.ErrorAt(I)) >= 0 then
+      HasNoEndList := True;
+  AssertTrue(HasNoEndList);
+  AssertTrue(D.PageAt(0).Head.ChildAt(1) is TP);
 end;
 
 end.

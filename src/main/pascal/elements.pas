@@ -184,6 +184,11 @@ type
     // first token after the tag end. A bad tag reports as
     // undefined, anything else as out of context.
     procedure ParseCleanup(var ATok: TToken);
+    // Tag::parseBlock: handles the block tags (plus :li/:lp, which
+    // report ERR1_NOLIST) that a container accepts as children.
+    // Returns True when ATok was handled; otherwise ATok is left
+    // unconsumed for the caller's own switch.
+    function ParseBlockChild(var ATok: TToken): Boolean;
     // Handles one inline token, updating ATok to the next token.
     // Returns False when ATok is a block tag the caller must
     // dispatch, or a nested heading / footnote page start.
@@ -1385,6 +1390,70 @@ begin
       ATok := FContext.NextToken();
   end;
   ATok := FContext.NextToken();
+end;
+
+function TTag.ParseBlockChild(var ATok: TToken): Boolean;
+var
+  Child: TElement;
+begin
+  Result := False;
+  if ATok.Kind <> ttTag then
+    Exit;
+  case ATok.TagId of
+    utP:
+      Child := TP.Create(FContext, Self, ATok.Line, ATok.Col);
+    utXMP:
+      Child := TXmp.Create(FContext, Self, ATok.Line, ATok.Col);
+    utEXMP:
+      Child := TEndXmp.Create(FContext, Self, ATok.Line, ATok.Col);
+    utFig:
+      Child := TFig.Create(FContext, Self, ATok.Line, ATok.Col);
+    utEFig:
+      Child := TEndFig.Create(FContext, Self, ATok.Line, ATok.Col);
+    utNT:
+      Child := TNt.Create(FContext, Self, ATok.Line, ATok.Col);
+    utENT:
+      Child := TEndNt.Create(FContext, Self, ATok.Line, ATok.Col);
+    utLINES:
+      Child := TLines.Create(FContext, Self, ATok.Line, ATok.Col);
+    utELINES:
+      Child := TEndLines.Create(FContext, Self, ATok.Line, ATok.Col);
+    utNOTE:
+      Child := TNote.Create(FContext, Self, ATok.Line, ATok.Col);
+    utWARNING:
+      Child := TWarning.Create(FContext, Self, ATok.Line, ATok.Col);
+    utEWARNING:
+      Child := TEndWarning.Create(FContext, Self, ATok.Line, ATok.Col);
+    utCAUTION:
+      Child := TCaution.Create(FContext, Self, ATok.Line, ATok.Col);
+    utECAUTION:
+      Child := TEndCaution.Create(FContext, Self, ATok.Line, ATok.Col);
+    utTABLE:
+      Child := TTable.Create(FContext, Self, ATok.Line, ATok.Col);
+    utETABLE:
+      Child := TEndTable.Create(FContext, Self, ATok.Line, ATok.Col);
+    utACVIEWPORT:
+      Child := TAcViewport.Create(FContext, Self, ATok.Line, ATok.Col);
+    utCGRAPHIC:
+      Child := TCGraphic.Create(FContext, Self, ATok.Line, ATok.Col);
+    utECGRAPHIC:
+      Child := TECGraphic.Create(FContext, Self, ATok.Line, ATok.Col);
+    utLI, utLP:
+      begin
+        // parseBlock: a stray :li/:lp is an error, skipped to
+        // after the tag end.
+        FContext.RecordCodedErrorAt(ERR1_NOLIST,
+          FContext.SourceFileName(), ATok.Line, ATok.Col, ATok.Text);
+        ATok := SkipAttributes();
+        Result := True;
+        Exit;
+      end;
+  else
+    Exit;
+  end;
+  AppendChild(Child);
+  ATok := Child.Parse(ATok);
+  Result := True;
 end;
 
 function IsPunctByte(B: Int32): Boolean;
@@ -3483,12 +3552,9 @@ begin
         // Footnote pages are created by the document loop.
         Break;
     else
-      // Known but not yet ported block tags (:ol, :dl, :note,
-      // :table, ...): skip their attributes and let their content
-      // parse as inline content of this heading.
-      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-        IntToStr(Tok.Line));
-      Tok := SkipAttributes();
+      // Hn::parse: parseBlock and parseListBlock both miss, so
+      // parseCleanup reports the tag and skips its attributes.
+      ParseCleanup(Tok);
     end;
   end;
   Result := Tok;
@@ -3734,9 +3800,9 @@ begin
             Tok := Child.Parse(Tok);
           end;
       else
-        FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-          IntToStr(Tok.Line));
-        Tok := SkipAttributes();
+        // Fn::parse: parseBlock and parseListBlock both miss, so
+        // parseCleanup reports the tag and skips its attributes.
+        ParseCleanup(Tok);
       end;
     end
     else
@@ -3901,9 +3967,11 @@ begin
           Break;
         end;
     else
-      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-        IntToStr(Tok.Line));
-      Tok := SkipAttributes();
+      // Ul::parse: unhandled tag -> ERR1_NOENDLIST, return the
+      // token unconsumed to the parent.
+      FContext.RecordCodedErrorAt(ERR1_NOENDLIST,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Break;
     end;
   end;
   Result := Tok;
@@ -4941,6 +5009,8 @@ begin
       Continue;
     if Tok.Kind <> ttTag then
       Break;
+    if ParseBlockChild(Tok) then
+      Continue;
     case Tok.TagId of
       utDTHD:
         begin
@@ -5049,9 +5119,11 @@ begin
           Tok := Child.Parse(Tok);
         end;
     else
-      FContext.RecordError('Tag ' + Tok.Text + ' not yet supported at line ' +
-        IntToStr(Tok.Line));
-      Tok := SkipAttributes();
+      // Dl::parse: unhandled tag -> ERR1_NOENDLIST, return the
+      // token unconsumed to the parent.
+      FContext.RecordCodedErrorAt(ERR1_NOENDLIST,
+        FContext.SourceFileName(), Tok.Line, Tok.Col, Tok.Text);
+      Break;
     end;
   end;
   Result := Tok;
@@ -5413,6 +5485,8 @@ begin
       Continue;
     if Tok.Kind <> ttTag then
       Break;
+    if ParseBlockChild(Tok) then
+      Continue;
     case Tok.TagId of
       utPT:
         begin

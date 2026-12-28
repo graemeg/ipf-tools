@@ -47,6 +47,11 @@ type
     procedure TestEndLinesAttributesError;
     procedure TestLinesBlockTagInLinesErrors;
     procedure TestTopLevelParmlEndsWithLineBreak;
+    procedure TestParmlPChildKeepsFollowingPtPd;
+    procedure TestParmlXmpChildParses;
+    procedure TestParmlLiChildReportsNoList;
+    procedure TestOrphanPtInHeadingReportsTagContext;
+    procedure TestOrphanPdInFootnoteReportsTagContext;
   end;
 
 implementation
@@ -583,7 +588,9 @@ begin
     ':pt. param :pd. desc' + #10 +
     ':eparml.' + #10 +
     ':euserdoc.' + #10);
-  AssertTrue(HasError(D, 'Warning 116: '));
+  // parseBlock: a stray :li reports ERR1_NOLIST, not NOENDLIST.
+  AssertTrue(HasError(D, 'not part of a list'));
+  AssertTrue(not HasError(D, 'Warning 116: '));
 end;
 
 procedure TTestParmlCallouts.TestParmlSlChildEndsWithLineBreak;
@@ -664,6 +671,96 @@ begin
   C := D.CellAt(0);
   AssertEquals(CellEndParagraph, CellByte(C, MarginStart(C, 1, 1) + 4));
   AssertEquals(CellLineBreak, CellByte(C, MarginStart(C, 1, 2) + 4));
+end;
+
+procedure TTestParmlCallouts.TestParmlPChildKeepsFollowingPtPd;
+var
+  D: TDocument;
+  Parml: TElement;
+  Pt: TElement;
+  I: Int;
+begin
+  // A :p inside :parml is a parseBlock child in the C++; it must not
+  // break out of :parml and orphan the following :pt/:pd/:eparml.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':p. Intro paragraph.' + #10 +
+    ':pt. Term :pd. Data' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Parml := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Parml is TParml);
+  AssertEquals(2, Parml.ChildCount());
+  AssertTrue(Parml.ChildAt(0) is TP);
+  Pt := Parml.ChildAt(1);
+  AssertTrue(Pt is TPt);
+  AssertEquals(2, Pt.ChildCount());
+  AssertTrue(Pt.ChildAt(1) is TPd);
+end;
+
+procedure TTestParmlCallouts.TestParmlXmpChildParses;
+var
+  D: TDocument;
+  Parml: TElement;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':xmp. code here :exmp.' + #10 +
+    ':pt. Term :pd. Data' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Parml := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Parml is TParml);
+  AssertEquals(2, Parml.ChildCount());
+  AssertTrue(Parml.ChildAt(0) is TXmp);
+  AssertTrue(Parml.ChildAt(1) is TPt);
+end;
+
+procedure TTestParmlCallouts.TestParmlLiChildReportsNoList;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':parml.' + #10 +
+    ':li. stray' + #10 +
+    ':pt. Term :pd. Data' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'not part of a list'));
+  AssertTrue(not HasError(D, 'not yet supported'));
+end;
+
+procedure TTestParmlCallouts.TestOrphanPtInHeadingReportsTagContext;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':pt. Orphan term' + #10 +
+    ':pd. Orphan data' + #10 +
+    ':eparml.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'not allowed in this context'));
+  AssertTrue(not HasError(D, 'not yet supported'));
+end;
+
+procedure TTestParmlCallouts.TestOrphanPdInFootnoteReportsTagContext;
+var
+  D: TDocument;
+begin
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':fn id=note1. Footnote' + #10 +
+    ':pd. Orphan data' + #10 +
+    ':efn.' + #10 +
+    ':euserdoc.' + #10);
+  AssertTrue(HasError(D, 'not allowed in this context'));
+  AssertTrue(not HasError(D, 'not yet supported'));
 end;
 
 end.

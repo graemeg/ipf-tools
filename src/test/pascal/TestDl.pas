@@ -20,6 +20,8 @@ type
     procedure TestParmlInDlParses;
     procedure TestTopLevelDlEndsWithLineBreak;
     procedure TestDtDroppedWhenDdhdMissing;
+    procedure TestDlPChildParses;
+    procedure TestDlUnknownTagReturnsToParent;
   end;
 
 implementation
@@ -221,6 +223,50 @@ begin
   AssertEquals(3, Dl.ChildCount());
   AssertTrue(Dl.ChildAt(0) is TDtHd);
   AssertTrue(not (Dl.ChildAt(1) is TDt));
+end;
+
+procedure TTestDl.TestDlPChildParses;
+var
+  D: TDocument;
+  Dl: TElement;
+begin
+  // :p inside :dl is a parseBlock child in the C++, not an error.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':dl.' + #10 +
+    ':p. Intro.' + #10 +
+    ':dt. term :dd. description' + #10 +
+    ':edl.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  Dl := D.PageAt(0).Head.ChildAt(0);
+  AssertTrue(Dl is TDl);
+  AssertEquals(2, Dl.ChildCount());
+  AssertTrue(Dl.ChildAt(0) is TP);
+  AssertTrue(Dl.ChildAt(1) is TDt);
+end;
+
+procedure TTestDl.TestDlUnknownTagReturnsToParent;
+var
+  D: TDocument;
+  I: Int;
+  HasNoEndList: Boolean;
+begin
+  // :pt inside :dl: C++ Dl::parse reports ERR1_NOENDLIST and
+  // returns the token unconsumed; the heading then reports the
+  // orphan :pt as a tag-context error.
+  D := ParseBuilt(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':dl.' + #10 +
+    ':pt. Orphan term' + #10 +
+    ':edl.' + #10 +
+    ':euserdoc.' + #10);
+  HasNoEndList := False;
+  for I := 0 to D.ErrorCount() - 1 do
+    if Pos('end the list is missing', D.ErrorAt(I)) >= 0 then
+      HasNoEndList := True;
+  AssertTrue(HasNoEndList);
+  AssertTrue(D.ErrorCount() >= 2);
 end;
 
 end.
