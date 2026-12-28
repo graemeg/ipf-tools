@@ -219,8 +219,10 @@ begin
           begin
             if (Length(Arg) >= 3) and (OrdAt(Arg, 2) = Ord('?')) then
             begin
-              FInfoMessage := '-u generates v3 output: UTF-8 text, version 3.0.' +
-                #10 + 'Requires an xx_YY.UTF-8 locale in nlsconf.txt.';
+              FInfoMessage := '-u generates v3 output: UTF-8 text, version 3.0,' +
+                #10 + 'and PNG/WebP artwork.' +
+                #10 + 'Requires a UTF-8 locale (xx_YY.UTF-8 in nlsconf.txt,' +
+                #10 + 'or xx_YY.UTF-8.nls with enti0000.txt).';
               Result := 2;
             end
             else

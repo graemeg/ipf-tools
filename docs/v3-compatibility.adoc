@@ -1,0 +1,70 @@
+= wipfc — v3 / v2.2 Compatibility Note
+:toc:
+
+Which viewers can read which output, and how `-u` differs from
+`-l xx_YY.UTF-8`. See `docs/unicode-v3-design.adoc` for the format
+definition and `docs/unicode-v3-impl-plan.adoc` for how it was
+implemented (milestones 81–87).
+
+== The three modes
+
+[cols="1,1,2,2", options="header"]
+|===
+| Mode | Header | Text encoding | Images
+| (default) | 2.2, `$10` HLP / `$01` INF | Locale code page (SBCS/DBCS) | BMP → `'bM'`
+| `-l L.UTF-8` (Open Watcom hybrid) | 2.2, `$10`/`$01`, CountryDef code page 0 | UTF-8 | BMP → `'bM'`
+| `-u` (v3) | 3.0, `$10`/`$01`, CountryDef code page 65001 | UTF-8 | BMP → `'bM'`; PNG/WebP → `'iM'`
+|===
+
+`-u` with `-i` produces a v3 INF (flag `$01`); `-u` without `-i`
+produces a v3 HLP (flag `$10`). Version and HLP/INF are orthogonal.
+
+== Who can read what
+
+* *v2.2 (default).* Readable by all existing viewers (OS/2 `view.exe`,
+  NewView, and v2.2-aware tools). This is the Open Watcom parity
+  output; `-u` must not perturb it.
+* *`-l L.UTF-8` hybrid.* UTF-8 text in a 2.2-stamped file, as the
+  Open Watcom C++ reference already produced. No v2.2 viewer decodes
+  it correctly: the version field says 2.2 and the CountryDef code
+  page is 0. A v2.2 reader may special-case "code page 0 plus a
+  UTF-8-valid dictionary" and decode as UTF-8; that is a reader
+  decision, not something this compiler guarantees. Keep using this
+  only to reproduce Open Watcom behaviour.
+* *v3 (`-u`).* Readable only by a v3-aware reader (the planned
+  Blaise reader; see `docs/reader-core-design.adoc`). Legacy
+  viewers probably do not check the version field and will show
+  mojibake and missing PNG/WebP images. That is expected and
+  accepted: v3 is opt-in.
+
+== Choosing `-u` vs `-l L.UTF-8`
+
+* Use `-u` for new v3 output. It resolves `L` to the `L.UTF-8` row
+  in `nlsconf.txt` (or `<loc>.UTF-8.nls` + `enti0000.txt` when there
+  is no `nlsconf.txt`), stamps version 3.0, writes code page 65001,
+  emits the UTF-8 NLS grammar tables, validates input as UTF-8
+  (`ERR2_BADUTF8` on invalid sequences, U+FFFD replacement), and
+  accepts PNG/WebP artwork. If no UTF-8 locale row exists, the
+  compile fails fatally — there is no silent fallback to a
+  code-page row.
+* Use `-l L.UTF-8` without `-u` only when you specifically need the
+  Open Watcom hybrid (2.2 stamp, code page 0). Input is still
+  UTF-8-validated and BOM-stripped, but the file is not v3.
+* Do not use `-l` with a code-page locale plus `-u`: `-u` rewrites
+  the name to `L.UTF-8` and fails if that row is missing.
+
+== Known v3 limitations (not bugs)
+
+* Word breaking is ASCII-only in the lexer, so non-ASCII punctuation
+  and unspaced CJK text form single dictionary words (truncated at
+  254 bytes). Full-text search is poor for such text. A v3-only
+  Unicode-aware classifier is a candidate follow-up.
+* The header title holds at most 47 UTF-8 bytes (about 15 CJK
+  characters). No field was widened in 3.0; the extended header's
+  reserved bytes are the extension point for a future long title.
+* Legacy code-page `.ipf` sources cannot be compiled to v3 yet;
+  input must already be UTF-8. An input-encoding switch is a
+  possible later addition.
+* PNG/WebP payloads are stored verbatim and only their headers are
+  validated. Transparency, colour profiles, and animation pass
+  through untouched; the reader decides what to honour.

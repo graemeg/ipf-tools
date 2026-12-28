@@ -52,6 +52,31 @@ Artwork/bitmaps, full-text search, `:ctrldef`, DBCS/ICU conversion,
 synonyms, external files. Each lands as its own TDD milestone with
 tests taken from the C++ behaviour.
 
+== v3 Unicode / UTF-8 output (`-u`) — implemented
+
+Milestones 81–87, 582 tests green. Design:
+`docs/unicode-v3-design.adoc`; agent-ready implementation plan:
+`docs/unicode-v3-impl-plan.adoc`; viewer compatibility:
+`docs/v3-compatibility.adoc`.
+
+* 81 — NLS parity fixes (entity files and `Grammar` ranges by code
+  point, not byte).
+* 82 — `-u` switch, header version 3.0, `L` → `L.UTF-8` locale
+  resolution (no `default` fallback), CountryDef code page 65001.
+* 83 — UTF-8 input validation (`ERR2_BADUTF8`, 209), BOM stripping,
+  `TCodePage.TruncateEncoded` at every byte cap.
+* 84 — v3 text bytes end-to-end, `:font` code page forced to 65001,
+  `:i1` length checked in encoded bytes.
+* 85 — v3 NLS grammar tables (format 0, UTF-8 byte classes) and
+  escape-payload truncation by encoded bytes.
+* 86 — PNG/WebP stored verbatim as v3 `'iM'` records; v2.2 refuses
+  them with `ERR1_BADFMT`.
+* 87 — Documentation (this section, compatibility note, usage
+  review).
+
+Default output remains v2.2, byte-for-byte as before; `-u` is the
+single, explicit opt-in to v3.
+
 == Blaise notes (from `~/devel/blaise`)
 
 * 0-based strings; `Pos` returns -1; `StrAt` / `OrdAt` for byte access.

@@ -1,7 +1,8 @@
 = wipfc — v3 Unicode / UTF-8 Output Design
 :toc:
-:status: Design (revision 2) — not yet implemented
+:status: Implemented (revision 2, milestones 81–87)
 :baseline: `openwatcom-parity` (commit `4061955`, 518 tests green)
+:implemented: 582 tests green; see `docs/unicode-v3-impl-plan.adoc`
 
 This document designs v3 output for the Pascal (Blaise) wipfc port:
 files whose text is stored as UTF-8 instead of a legacy single- or
@@ -562,3 +563,30 @@ tests) is `docs/unicode-v3-impl-plan.adoc`. Milestones:
 
 v3 output is readable only by a v3-aware reader. v2.2 output is
 unchanged and readable by all existing viewers.
+
+== Implementation notes (as built, milestones 81–87)
+
+The plan in `docs/unicode-v3-impl-plan.adoc` was implemented as
+written except for the following, recorded here so the design and
+the code do not drift:
+
+* Header version bytes are at offsets 6..7, not 5..6 as the plan
+  stated (milestone 82).
+* `TCodePage.TruncateEncoded` was routed through one cap beyond the
+  plan's table: `TSynonym` (255) (milestone 83). `TDocument.ParseString`
+  also no longer clears `FErrors`, which was wiping decode errors
+  recorded before parsing.
+* Font code page 65001 in v3 is forced in `TDocument.AddFont`, so
+  de-duplication uses the effective code page, rather than in
+  `TFontCollection.Write` (milestone 84).
+* `TLink.DoLaunch` converts first and truncates by encoded bytes in
+  both modes; no v2.2 test pinned the old Unicode-string cut, so the
+  encoded cut was unified (milestone 85).
+* `TDocument.MakeBitmaps` captures the image start position before
+  writing but assigns the name → offset entry only after the write
+  succeeds, for BMP and PNG/WebP alike (milestone 86).
+
+Remaining known limitations are the non-goals stated above:
+Unicode-aware word breaking (CJK/punctuation), a v3 reader, and
+compiling legacy code-page `.ipf` sources to v3. See
+`docs/v3-compatibility.adoc` for which viewers can read what.

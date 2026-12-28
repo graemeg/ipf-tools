@@ -1,6 +1,6 @@
 = wipfc — v3 Unicode / UTF-8 Implementation Plan
 :toc:
-:status: Plan — not yet started
+:status: Implemented (milestones 81–87, 582 tests green)
 :design: `docs/unicode-v3-design.adoc` (revision 2)
 :baseline: `openwatcom-parity` + design commits, 518 tests green
 
