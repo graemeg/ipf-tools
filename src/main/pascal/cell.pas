@@ -57,6 +57,12 @@ type
     procedure AddText(const S: string);
     // Encoded byte count of S (Length after conversion).
     function EncodedLength(const S: string): Int;
+    // S converted to output bytes, truncated to AMax encoded bytes
+    // without splitting a multi-byte sequence (raw bytes when no
+    // converter is installed).
+    function TruncateToEncoded(const S: string; AMax: Int): string;
+    // Appends already-encoded bytes verbatim (no conversion).
+    procedure AddEncoded(const S: string);
     // Position relative to AStart (default 0): data written since AStart.
     function GetPos(AStart: Int = 0): Int;
     procedure UpdateByte(APos: Int; B: Byte);
@@ -144,6 +150,24 @@ begin
     Result := Length(FConverter.Convert(S))
   else
     Result := Length(S);
+end;
+
+function TCell.TruncateToEncoded(const S: string; AMax: Int): string;
+begin
+  if FConverter <> nil then
+    Result := FConverter.TruncateEncoded(FConverter.Convert(S), AMax)
+  else if Length(S) <= AMax then
+    Result := S
+  else
+    Result := Copy(S, 0, AMax);
+end;
+
+procedure TCell.AddEncoded(const S: string);
+var
+  B: Byte;
+begin
+  for B in S do
+    AddByte(B);
 end;
 
 function TCell.GetPos(AStart: Int = 0): Int;

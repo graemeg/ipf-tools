@@ -9,6 +9,7 @@ type
   TTestAcViewport = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
+    function ParseBuiltUnicode(const ASource: string): TDocument;
     function HasError(const D: TDocument; const APrefix: string): Boolean;
     function CellByte(const ACell: TCell; AIndex: Int): Int;
   published
@@ -24,6 +25,7 @@ type
     procedure TestAcViewportObjectIdNegativeWraps;
     procedure TestAcViewportMixedUnitsSizeFirst;
     procedure TestAcViewportMixedUnitsOriginFirst;
+    procedure TestAcViewportUtf8Lengths;
   end;
 
 implementation
@@ -31,6 +33,14 @@ implementation
 function TTestAcViewport.ParseBuilt(const ASource: string): TDocument;
 begin
   Result := TDocument.Create();
+  Result.ParseString(ASource);
+  Result.Build();
+end;
+
+function TTestAcViewport.ParseBuiltUnicode(const ASource: string): TDocument;
+begin
+  Result := TDocument.Create();
+  Result.SetUnicodeMode(True);
   Result.ParseString(ASource);
   Result.Build();
 end;
@@ -240,6 +250,41 @@ begin
     ':acviewport objectid=1 objectname=Obj vpx=left vpcx=50c.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
+end;
+
+procedure TTestAcViewport.TestAcViewportUtf8Lengths;
+var
+  D: TDocument;
+  C: TCell;
+begin
+  // v3: 'Ünïcode' is 7 code points but 9 UTF-8 bytes, so the
+  // length byte is 10 and DataSize counts encoded bytes:
+  // 3 + 9 + 0 + 0 = 12. The escape is 19 bytes (size 18).
+  D := ParseBuiltUnicode(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':acviewport objectid=5 objectname="Ünïcode".' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  C := D.CellAt(0);
+  AssertEquals($FF, CellByte(C, 0));
+  AssertEquals(18, CellByte(C, 1));
+  AssertEquals($21, CellByte(C, 2));
+  AssertEquals(0, CellByte(C, 3));
+  AssertEquals(12, CellByte(C, 4));
+  AssertEquals(5, CellByte(C, 5));
+  AssertEquals(0, CellByte(C, 6));
+  AssertEquals(10, CellByte(C, 7));
+  AssertEquals($C3, CellByte(C, 8));
+  AssertEquals($9C, CellByte(C, 9));
+  AssertEquals(Ord('n'), CellByte(C, 10));
+  AssertEquals($C3, CellByte(C, 11));
+  AssertEquals($AF, CellByte(C, 12));
+  AssertEquals(Ord('c'), CellByte(C, 13));
+  AssertEquals(Ord('o'), CellByte(C, 14));
+  AssertEquals(Ord('d'), CellByte(C, 15));
+  AssertEquals(Ord('e'), CellByte(C, 16));
+  AssertEquals(1, CellByte(C, 17));
+  AssertEquals(1, CellByte(C, 18));
 end;
 
 end.

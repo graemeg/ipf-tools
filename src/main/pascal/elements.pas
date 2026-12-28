@@ -2650,6 +2650,7 @@ procedure TLink.DoLaunch(ACell: TCell);
 var
   Start: Int;
   Buffer: string;
+  Encoded: string;
 begin
   if (FObject = '') or (FData = '') then
   begin
@@ -2672,10 +2673,12 @@ begin
   ACell.AddByte(0); // blank byte
   if HotspotDefined(FHypergraphic) then
     AddHotspot(ACell);
+  // Convert first, then truncate by encoded bytes so the escape
+  // stays within its 255-byte cap without splitting a multi-byte
+  // sequence (as in DoTopic).
   Buffer := FObject + ' ' + FData;
-  if Length(Buffer) > 252 - HotspotSize() then
-    Buffer := Copy(Buffer, 0, 252 - HotspotSize());
-  ACell.AddText(Buffer);
+  Encoded := ACell.TruncateToEncoded(Buffer, 252 - HotspotSize());
+  ACell.AddEncoded(Encoded);
   ACell.UpdateByte(Start + 1, Byte(ACell.GetPos(Start) - 1));
 end;
 
@@ -7262,10 +7265,19 @@ var
   Start: Int;
   DataSize: Int;
   Flag: Int;
+  NameEncoded: string;
+  DllEncoded: string;
+  InfoEncoded: string;
 begin
   if (FObjectId = 0) or (FObjectName = '') then
     Exit;
-  DataSize := 3 + Length(FObjectName) + Length(FDll) + Length(FObjectInfo);
+  // Length bytes and DataSize count encoded (output) bytes, not
+  // Unicode characters; each string is capped at 254 encoded bytes.
+  NameEncoded := ACell.TruncateToEncoded(FObjectName, 254);
+  DllEncoded := ACell.TruncateToEncoded(FDll, 254);
+  InfoEncoded := ACell.TruncateToEncoded(FObjectInfo, 254);
+  DataSize := 3 + Length(NameEncoded) + Length(DllEncoded) +
+    Length(InfoEncoded);
   Start := Length(ACell.EncodedText);
   ACell.AddByte(CellEscape);
   ACell.AddByte(2);
@@ -7273,15 +7285,15 @@ begin
   ACell.AddByte(0);
   ACell.AddByte(Byte(DataSize));
   ACell.AddWord(FObjectId);
-  ACell.AddByte(Byte(Length(FObjectName) + 1));
-  if FObjectName <> '' then
-    ACell.AddText(FObjectName);
-  ACell.AddByte(Byte(Length(FDll) + 1));
-  if FDll <> '' then
-    ACell.AddText(FDll);
-  ACell.AddByte(Byte(Length(FObjectInfo) + 1));
-  if FObjectInfo <> '' then
-    ACell.AddText(FObjectInfo);
+  ACell.AddByte(Byte(Length(NameEncoded) + 1));
+  if NameEncoded <> '' then
+    ACell.AddEncoded(NameEncoded);
+  ACell.AddByte(Byte(Length(DllEncoded) + 1));
+  if DllEncoded <> '' then
+    ACell.AddEncoded(DllEncoded);
+  ACell.AddByte(Byte(Length(InfoEncoded) + 1));
+  if InfoEncoded <> '' then
+    ACell.AddEncoded(InfoEncoded);
   if FDoOrigin or FDoSize then
   begin
     // 0xC0 | (origin ? 1 : 0) | (size ? 2 : 0), as in the C++.

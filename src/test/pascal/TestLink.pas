@@ -9,6 +9,7 @@ type
   TTestLink = class(TTestCase)
   private
     function ParseBuilt(const ASource: string): TDocument;
+    function ParseBuiltUnicode(const ASource: string): TDocument;
     function RepeatChar(const ACh: string; ACount: Int): string;
     function HasError(const D: TDocument; const APrefix: string): Boolean;
     // First index of the byte sequence APattern in ACell, or -1.
@@ -41,6 +42,7 @@ type
     procedure TestExternalRefidTruncatesAt251;
     procedure TestExternalHypergraphicRefidTruncatesAt242;
     procedure TestExternalRefidTruncationKeepsUtf8Whole;
+    procedure TestLaunchTruncatesOnBoundary;
   end;
 
 implementation
@@ -48,6 +50,14 @@ implementation
 function TTestLink.ParseBuilt(const ASource: string): TDocument;
 begin
   Result := TDocument.Create();
+  Result.ParseString(ASource);
+  Result.Build();
+end;
+
+function TTestLink.ParseBuiltUnicode(const ASource: string): TDocument;
+begin
+  Result := TDocument.Create();
+  Result.SetUnicodeMode(True);
   Result.ParseString(ASource);
   Result.Build();
 end;
@@ -510,6 +520,28 @@ begin
     ':euserdoc.' + #10);
   D.Build();
   AssertTrue(D.Dict().FindWord('LINKREF') = nil);
+end;
+
+procedure TTestLink.TestLaunchTruncatesOnBoundary;
+var
+  D: TDocument;
+begin
+  // v3: 'APP ' + 247 'A's = 251 bytes; the following '漢' is 3
+  // UTF-8 bytes and would cross the 252-byte payload cap, so it
+  // (and the trailing 'B's) is dropped whole. A byte cut would
+  // leave a dangling $E6 lead byte.
+  D := ParseBuiltUnicode(':userdoc.' + #10 +
+    ':h1 res=1. Heading' + #10 +
+    ':p. Go :link reftype=launch object=APP data=' +
+    RepeatChar('A', 247) + '漢' + RepeatChar('B', 10) +
+    '. now :elink.' + #10 +
+    ':euserdoc.' + #10);
+  AssertEquals(0, D.ErrorCount());
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($FF) + Chr(254) + Chr($10) + Chr(0) + 'APP ' +
+    RepeatChar('A', 247)) >= 0);
+  AssertTrue(FindSeq(D.CellAt(0),
+    Chr($E6) + Chr($BC) + Chr($A2)) < 0);
 end;
 
 end.

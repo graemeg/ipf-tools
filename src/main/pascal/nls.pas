@@ -542,6 +542,7 @@ end;
 
 function TNls.Write(AOut: TOutBuffer): UInt32;
 var
+  I: Int;
   TextBits: TBits32;
   GraphicBits: TBits32;
   EmptyRanges: TList<UInt16>;
@@ -556,7 +557,33 @@ begin
   AOut.PutWord(FCountry);
   AOut.PutWord(FCodePage);
   AOut.PutWord(0);   // reserved
-  if FConverter.IsDBCS() then
+  if FUnicode then
+  begin
+    // v3 UTF-8: TEXT is ASCII alphanumerics (as the SBCS default)
+    // plus every byte of a valid multi-byte UTF-8 sequence:
+    // $80-$BF continuation and $C2-$F4 lead bytes. GRAPHIC is
+    // control characters $01-$1F only.
+    for I := 0 to 31 do
+      TextBits[I] := $00;
+    TextBits[6] := $FF; TextBits[7] := $C0;   // 0-9
+    TextBits[8] := $7F; TextBits[9] := $FF;   // A-Z
+    TextBits[10] := $FF; TextBits[11] := $E0;
+    TextBits[12] := $7F; TextBits[13] := $FF; // a-z
+    TextBits[14] := $FF; TextBits[15] := $E0;
+    for I := 16 to 23 do
+      TextBits[I] := $FF;                     // $80-$BF continuation
+    TextBits[24] := $3F;                      // $C2-$C7 ($C0/$C1 excluded)
+    for I := 25 to 29 do
+      TextBits[I] := $FF;                     // $C8-$EF
+    TextBits[30] := $F8;                      // $F0-$F4
+    for I := 0 to 31 do
+      GraphicBits[I] := $00;
+    GraphicBits[0] := $7F;
+    GraphicBits[1] := $FF; GraphicBits[2] := $FF; GraphicBits[3] := $FF;
+    WriteSbcsGrammarDef(AOut, 1, TextBits);    // type TEXT
+    WriteSbcsGrammarDef(AOut, 2, GraphicBits); // type GRAPHIC
+  end
+  else if FConverter.IsDBCS() then
   begin
     // DBCS: TEXT grammar carries the Grammar-section ranges,
     // GRAPHIC is empty (C++ never populates _dbcsG).
