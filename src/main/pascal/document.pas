@@ -21,7 +21,7 @@ interface
 uses
   SysUtils, Generics.Collections, Streams, lexer, lexertags, ipfinput,
   elements, gdict, nls, util, ipfheader, outbuffer, cell, fonts, index,
-  controls, strings, gnames, extfiles, bitmap, xref, errors;
+  controls, strings, gnames, extfiles, bitmap, images, xref, errors;
 
 type
   TDocument = class(TObject, IParseContext)
@@ -888,9 +888,15 @@ var
   I: Int;
   J: Int;
   LastError: string;
+  Refused: Boolean;
   Found: Boolean;
   Data: string;
   Reader: TStreamReader;
+  Format: TImageFormat;
+  SizeOk: Boolean;
+  W: UInt32;
+  H: UInt32;
+  StartPos: Int;
 begin
   FBitmapBlob := '';
   for I := 0 to FBitmapNames.Count - 1 do
@@ -902,8 +908,10 @@ begin
   begin
     Found := False;
     LastError := '';
+    Refused := False;
     for J := 0 to FArtworkPaths.Count - 1 do
     begin
+      Refused := False;
       try
         Reader := TStreamReader.Create(TFileInputStream.Create(
           FArtworkPaths.Items[J] + FBitmapNames.Items[I]));
@@ -912,9 +920,34 @@ begin
         finally
           Reader.Free();
         end;
-        FBitmapOffsets.Items[FBitmapNames.Items[I]] :=
-          UInt32(Buf.Position());
-        TBitmap.CreateFromData(Data).Write(Buf);
+        Format := DetectImageFormat(Data);
+        if (Format = ifPng) or (Format = ifWebP) then
+        begin
+          if not FIsUnicode then
+          begin
+            Refused := True;
+            raise Exception.Create(
+              'PNG/WebP images need v3 output (-u)');
+          end;
+          if Format = ifPng then
+            SizeOk := ReadPngSize(Data, W, H)
+          else
+            SizeOk := ReadWebPSize(Data, W, H);
+          if not SizeOk then
+            raise Exception.Create('Bad or truncated image header');
+          if (W > 65535) or (H > 65535) then
+            raise Exception.Create('Image larger than 65535 pixels');
+          StartPos := Buf.Position();
+          WriteImageRecord(Buf, Format, UInt16(W), UInt16(H), Data);
+        end
+        else
+        begin
+          // CreateFromData parses (and validates) before Write emits
+          // anything, so a failing BMP leaves no offset behind.
+          StartPos := Buf.Position();
+          TBitmap.CreateFromData(Data).Write(Buf);
+        end;
+        FBitmapOffsets.Items[FBitmapNames.Items[I]] := UInt32(StartPos);
         Found := True;
         Break;
       except
@@ -923,8 +956,14 @@ begin
       end;
     end;
     if not Found then
-      RecordCodedErrorAt(ERR_OPENIMG, FBitmapNames.Items[I], 0, 0,
-        LastError);
+    begin
+      if Refused then
+        RecordCodedErrorAt(ERR1_BADFMT, FBitmapNames.Items[I], 0, 0,
+          LastError)
+      else
+        RecordCodedErrorAt(ERR_OPENIMG, FBitmapNames.Items[I], 0, 0,
+          LastError);
+    end;
   end;
   FBitmapBlob := Buf.ToString();
 end;

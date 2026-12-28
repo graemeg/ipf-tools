@@ -1,7 +1,7 @@
 program TestRunner;
 
 uses
-  SysUtils, blaise.testing, blaise.testing.runner.text, TestLexer, TestOutBuffer, TestGDict, TestCell, TestNls, TestDocument, TestBuildWrite, TestCompiler, TestOl, TestSlXmpHide, TestDl, TestParmlCallouts, TestFontColor, TestIndex, TestHdrefFig, TestCtrlDef, TestTable, TestDocProf, TestGNames, TestNt, TestDlHdDdf, TestCeCmd, TestArtwork, TestAcViewport, TestImbed, TestFts, TestExtFiles, TestBitmap, TestHpn, TestHn, TestLink, TestUl, TestCodePage, TestNlsLocale, TestFonts, TestStrings, TestIpfInput, TestFig, TestInf, TestFn, TestXref, TestErrors, TestP, TestListIndent, TestListNestLevel, TestMissingRes, TestUnicodeMode, TestUtf8, TestUnicodeText, TestUnicodeNls;
+  SysUtils, blaise.testing, blaise.testing.runner.text, TestLexer, TestOutBuffer, TestGDict, TestCell, TestNls, TestDocument, TestBuildWrite, TestCompiler, TestOl, TestSlXmpHide, TestDl, TestParmlCallouts, TestFontColor, TestIndex, TestHdrefFig, TestCtrlDef, TestTable, TestDocProf, TestGNames, TestNt, TestDlHdDdf, TestCeCmd, TestArtwork, TestAcViewport, TestImbed, TestFts, TestExtFiles, TestBitmap, TestHpn, TestHn, TestLink, TestUl, TestCodePage, TestNlsLocale, TestFonts, TestStrings, TestIpfInput, TestFig, TestInf, TestFn, TestXref, TestErrors, TestP, TestListIndent, TestListNestLevel, TestMissingRes, TestUnicodeMode, TestUtf8, TestUnicodeText, TestUnicodeNls, TestImages;
 
 begin
   RegisterTest(TTestLexer);
@@ -54,5 +54,6 @@ begin
   RegisterTest(TTestUtf8);
   RegisterTest(TTestUnicodeText);
   RegisterTest(TTestUnicodeNls);
+  RegisterTest(TTestImages);
   Halt(RunAll());
 end.
