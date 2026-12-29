@@ -71,7 +71,7 @@ end;
 
 function TTestArtwork.ParseBuilt(const ASource: string): TDocument;
 begin
-  WritePic('wipfc-test-pic.bmp');
+  WritePic('infwright-test-pic.bmp');
   Result := TDocument.Create();
   Result.ParseString(ASource);
   Result.Build();
@@ -143,7 +143,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
@@ -165,7 +165,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp" align=center fit.' + #10 +
+    ':artwork name="infwright-test-pic.bmp" align=center fit.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
@@ -181,7 +181,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1 id=target. Target' + #10 +
     ':h1 res=2. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
     ':eartlink.' + #10 +
@@ -207,7 +207,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1 id=target. Target' + #10 +
     ':h1 res=2. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
     ':eartlink.' + #10 +
@@ -231,12 +231,12 @@ var
   Buf: TOutBuffer;
   FirstSize: Int;
 begin
-  WritePic('wipfc-test-pic2.bmp');
+  WritePic('infwright-test-pic2.bmp');
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. First' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':h1 res=2. Second' + #10 +
-    ':artwork name="wipfc-test-pic2.bmp".' + #10 +
+    ':artwork name="infwright-test-pic2.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -255,7 +255,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   Buf := TOutBuffer.Create();
@@ -270,18 +270,18 @@ procedure TTestArtwork.TestArtworkSearchesArtworkPaths;
 var
   D: TDocument;
 begin
-  ForceDirectories('wipfc-test-artwork-dir');
-  WritePic('wipfc-test-artwork-dir' + DirectorySeparator +
-    'wipfc-test-search.bmp');
+  ForceDirectories('infwright-test-artwork-dir');
+  WritePic('infwright-test-artwork-dir' + DirectorySeparator +
+    'infwright-test-search.bmp');
   D := TDocument.Create();
-  D.SetArtworkSearchPaths('wipfc-test-artwork-dir');
+  D.SetArtworkSearchPaths('infwright-test-artwork-dir');
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-search.bmp".' + #10 +
+    ':artwork name="infwright-test-search.bmp".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
   AssertEquals(0, D.ErrorCount());
-  AssertEquals(0, Int(D.BitmapOffset('wipfc-test-search.bmp')));
+  AssertEquals(0, Int(D.BitmapOffset('infwright-test-search.bmp')));
 end;
 
 procedure TTestArtwork.TestArtworkLinkFileProvidesArtlink;
@@ -291,14 +291,14 @@ var
   I: Int;
   Found: Boolean;
 begin
-  WriteBinaryFile('wipfc-test-links.txt',
+  WriteBinaryFile('infwright-test-links.txt',
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
     ':eartlink.' + #10);
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1 id=target. Target' + #10 +
     ':h1 res=2. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp" linkfile="wipfc-test-links.txt".' + #10 +
+    ':artwork name="infwright-test-pic.bmp" linkfile="infwright-test-links.txt".' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(1);
@@ -322,11 +322,11 @@ procedure TTestArtwork.TestArtworkMissingLinkFileRecordsError;
 var
   D: TDocument;
 begin
-  WritePic('wipfc-test-pic.bmp');
+  WritePic('infwright-test-pic.bmp');
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp" linkfile="wipfc-test-no-links.txt".' + #10 +
+    ':artwork name="infwright-test-pic.bmp" linkfile="infwright-test-no-links.txt".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
   AssertTrue(D.ErrorCount() > 0);
@@ -339,11 +339,11 @@ begin
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-no-such.bmp".' + #10 +
+    ':artwork name="infwright-test-no-such.bmp".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
   AssertTrue(D.ErrorCount() > 0);
-  AssertEquals(0, Int(D.BitmapOffset('wipfc-test-no-such.bmp')));
+  AssertEquals(0, Int(D.BitmapOffset('infwright-test-no-such.bmp')));
 end;
 
 procedure TTestArtwork.TestArtworkBadAlignKeepsPreviousAlign;
@@ -355,7 +355,7 @@ begin
   // a bad value reports ERR2_VALUE and leaves LEFT set.
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp" align=left align=bogus.' + #10 +
+    ':artwork name="infwright-test-pic.bmp" align=left align=bogus.' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   C := D.CellAt(0);
@@ -369,7 +369,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp" align=left align=right.' + #10 +
+    ':artwork name="infwright-test-pic.bmp" align=left align=right.' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   C := D.CellAt(0);
@@ -387,7 +387,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1 id=target. Target' + #10 +
     ':h1 res=2. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     '&copy' + #10 +
     ':artlink.' + #10 +
     ':link refid=target.' + #10 +
@@ -410,7 +410,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1 id=target. Target' + #10 +
     ':h1 res=2. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':artlink foo=bar.' + #10 +
     ':link refid=target.' + #10 +
     ':eartlink.' + #10 +
@@ -430,7 +430,7 @@ begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1 id=target. Target' + #10 +
     ':h1 res=2. Heading' + #10 +
-    ':artwork name="wipfc-test-pic.bmp".' + #10 +
+    ':artwork name="infwright-test-pic.bmp".' + #10 +
     ':artlink.' + #10 +
     ':p.' + #10 +
     ':link refid=target.' + #10 +

@@ -109,23 +109,23 @@ var
   Reader: TStreamReader;
   Log: string;
 begin
-  WriteTextFile('wipfc-test-xref.ipf',
+  WriteTextFile('infwright-test-xref.ipf',
     ':userdoc.' + #10 +
     ':h1 res=5. Heading' + #10 +
     ':p. Hello' + #10 +
     ':euserdoc.' + #10);
   C := TCompiler.Create();
-  AssertEquals(0, C.ParseCommandLine(Args(['-x', 'wipfc-test-xref.ipf'])));
+  AssertEquals(0, C.ParseCommandLine(Args(['-x', 'infwright-test-xref.ipf'])));
   AssertEquals(0, C.Compile());
-  AssertTrue(FileExists('wipfc-test-xref.log'));
+  AssertTrue(FileExists('infwright-test-xref.log'));
   Reader := TStreamReader.Create(TFileInputStream.Create(
-    'wipfc-test-xref.log'));
+    'infwright-test-xref.log'));
   try
     Log := Reader.ReadAll();
   finally
     Reader.Free();
   end;
-  AssertTrue(Pos('Summary for wipfc-test-xref.hlp', Log) >= 0);
+  AssertTrue(Pos('Summary for infwright-test-xref.hlp', Log) >= 0);
   AssertTrue(Pos('Number of pages:          1', Log) >= 0);
 end;
 

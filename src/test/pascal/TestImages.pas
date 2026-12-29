@@ -260,29 +260,29 @@ var
   Data: string;
   Img: Int;
 begin
-  WriteBinaryFile('wipfc-test-mixed.bmp', Win16Bmp());
+  WriteBinaryFile('infwright-test-mixed.bmp', Win16Bmp());
   D := TDocument.Create();
   D.SetUnicodeMode(True);
   D.SetArtworkSearchPaths('images');
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. First' + #10 +
-    ':artwork name="wipfc-test-mixed.bmp".' + #10 +
+    ':artwork name="infwright-test-mixed.bmp".' + #10 +
     ':h1 res=2. Second' + #10 +
     ':artwork name="pixel.png".' + #10 +
     ':euserdoc.' + #10);
   D.Build();
   AssertEquals(0, D.ErrorCount());
-  // Sorted name order: pixel.png comes before wipfc-test-mixed.bmp.
-  AssertEquals(0, Int(D.BitmapOffset('pixel.png')));
-  AssertTrue(D.BitmapOffset('wipfc-test-mixed.bmp') > 0);
+  // Sorted name order: infwright-test-mixed.bmp comes before pixel.png.
+  AssertEquals(0, Int(D.BitmapOffset('infwright-test-mixed.bmp')));
+  AssertTrue(D.BitmapOffset('pixel.png') > 0);
   Buf := TOutBuffer.Create();
   D.Write(Buf);
   Data := Buf.ToString();
   Img := Int(D.Header().ImageOffset);
   AssertEquals(Ord('i'), OrdAt(Data, Img + Int(D.BitmapOffset('pixel.png'))));
   AssertEquals(Ord('M'), OrdAt(Data, Img + Int(D.BitmapOffset('pixel.png')) + 1));
-  AssertEquals(Ord('b'), OrdAt(Data, Img + Int(D.BitmapOffset('wipfc-test-mixed.bmp'))));
-  AssertEquals(Ord('M'), OrdAt(Data, Img + Int(D.BitmapOffset('wipfc-test-mixed.bmp')) + 1));
+  AssertEquals(Ord('b'), OrdAt(Data, Img + Int(D.BitmapOffset('infwright-test-mixed.bmp'))));
+  AssertEquals(Ord('M'), OrdAt(Data, Img + Int(D.BitmapOffset('infwright-test-mixed.bmp')) + 1));
 end;
 
 procedure TTestImages.TestV22RejectsPng;
@@ -297,7 +297,7 @@ begin
     ':euserdoc.' + #10);
   D.Build();
   AssertTrue(D.ErrorCount() >= 1);
-  AssertTrue(HasError(D, 'wipfc does not support this graphics file format'));
+  AssertTrue(HasError(D, 'infwright does not support this graphics file format'));
   AssertEquals(0, Int(D.BitmapOffset('pixel.png')));
 end;
 

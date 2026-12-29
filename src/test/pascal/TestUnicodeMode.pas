@@ -194,17 +194,17 @@ var
   N: TNls;
   Raised: Boolean;
 begin
-  ForceDirectories('wipfc-test-uniloc');
-  WriteFile('wipfc-test-uniloc/nlsconf.txt',
+  ForceDirectories('infwright-test-uniloc');
+  WriteFile('infwright-test-uniloc/nlsconf.txt',
     'default     en_US.nls       entity.txt      ibm437              1        437' + #10);
-  WriteFile('wipfc-test-uniloc/en_US.nls', '');
-  WriteFile('wipfc-test-uniloc/entity.txt', '');
+  WriteFile('infwright-test-uniloc/en_US.nls', '');
+  WriteFile('infwright-test-uniloc/entity.txt', '');
   Raised := False;
   N := TNls.Create();
   try
     N.SetUnicodeMode(True);
     try
-      N.SetLocalization('en_US.UTF-8', 'wipfc-test-uniloc');
+      N.SetLocalization('en_US.UTF-8', 'infwright-test-uniloc');
     except
       on E: Exception do
         if Pos('UTF-8 locale', E.Message) >= 0 then
@@ -221,17 +221,17 @@ var
   N: TNls;
   Raised: Boolean;
 begin
-  ForceDirectories('wipfc-test-uniloc2');
-  WriteFile('wipfc-test-uniloc2/nlsconf.txt',
+  ForceDirectories('infwright-test-uniloc2');
+  WriteFile('infwright-test-uniloc2/nlsconf.txt',
     'xx_YY.UTF-8  xx_YY.nls  entity.txt  ibm850  1  850' + #10);
-  WriteFile('wipfc-test-uniloc2/xx_YY.nls', '');
-  WriteFile('wipfc-test-uniloc2/entity.txt', '');
+  WriteFile('infwright-test-uniloc2/xx_YY.nls', '');
+  WriteFile('infwright-test-uniloc2/entity.txt', '');
   Raised := False;
   N := TNls.Create();
   try
     N.SetUnicodeMode(True);
     try
-      N.SetLocalization('xx_YY.UTF-8', 'wipfc-test-uniloc2');
+      N.SetLocalization('xx_YY.UTF-8', 'infwright-test-uniloc2');
     except
       on E: Exception do
         if Pos('not a UTF-8 locale', E.Message) >= 0 then

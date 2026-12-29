@@ -1,4 +1,4 @@
-wipfc - Object Pascal port of the Open Watcom wipfc IPF compiler
+infwright - Object Pascal port of the Open Watcom wipfc IPF compiler
 
 Original Code
   Open Watcom wipfc, bld/wipfc/cpp

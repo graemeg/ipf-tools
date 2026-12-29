@@ -10,7 +10,7 @@ UI-agnostic model. Two consumers are planned:
 * `ipfdump`, a command-line dump tool (the first consumer, and the
   main test oracle), and
 * a BlaiseUI help viewer, designed separately once v3 support in
-  wipfc is complete.
+  infwright is complete.
 
 Because both the compiler and the reader are written in Blaise, the
 format is cross-platform: macOS, Linux, Windows, and FreeBSD. OS/2
@@ -48,13 +48,13 @@ write the Blaise code fresh. If a unit is ported directly, it keeps
 its original licence header, and that is a deliberate decision to
 record in the commit.
 
-Where DocView, `ipfcdump`, and the wipfc compiler disagree about a
+Where DocView, `ipfcdump`, and the infwright compiler disagree about a
 v2.2 detail, IBM-compiled files decide: DocView's behaviour on the
 real-world corpus is the best evidence of what IBM's IPFC emits.
 
 == Goals
 
-* Read every section of v2.2 and v3 INF/HLP files written by wipfc,
+* Read every section of v2.2 and v3 INF/HLP files written by infwright,
   IBM IPFC, or the Open Watcom C++ wipfc.
 * Turn page content (cells) into a stream of layout-neutral content
   operations that a viewer lays out and a dump tool prints.
@@ -70,7 +70,7 @@ real-world corpus is the best evidence of what IBM's IPFC emits.
 
 * Layout, rendering, fonts, window management, and navigation UI.
   These belong to the viewer design.
-* Writing or editing INF/HLP files. That is wipfc.
+* Writing or editing INF/HLP files. That is infwright.
 * Executing `reftype=launch` targets or loading `:acviewport` DLLs.
   The core reports them; the application decides (default: never).
 * Help-manager integration (OS/2 `WinCreateHelpInstance` semantics for
@@ -92,7 +92,7 @@ compiler or the reader without pulling in a `Main` program:
 | Module | Type | Contents
 | `common` | library | `codepage.pas` + `ucm/` tables, UTF-8 helpers (`Utf8SeqLen`, `SanitizeUtf8`, `AppendUtf8`), shared format constants (header layout, cell control bytes, escape codes, image signatures)
 | `compiler` | library | the IPF compiler: lexer, DOM, `TDocument`, writers, and `TCompiler` (depends on `common`)
-| `wipfc` | application | `Main.pas` only: command line → `TCompiler` (depends on `compiler`)
+| `infwright` | application | `Main.pas` only: command line → `TCompiler` (depends on `compiler`)
 | `reader` | library | the reader core (depends on `common`)
 | `ipfdump` | application | the dump tool (depends on `reader`)
 | `viewer` | application | later: the BlaiseUI viewer (depends on `reader` and BlaiseUI)
@@ -105,7 +105,7 @@ modules and per-module test runners first (BlaiseUI is the working
 example); if something is missing, fix it in PasBuild rather than
 working around it here.
 
-Round-trip tests (compile with wipfc, read back with the core) live
+Round-trip tests (compile with infwright, read back with the core) live
 in a module that depends on both `compiler` and `reader`, e.g.
 `ipfdump`'s test suite or a dedicated `integration` module.
 
@@ -170,7 +170,7 @@ existing reference *reader*, with struct layouts in `ipfcdump.h`.
 
 [cols="2,2,2,3", options="header"]
 |===
-| Section | Header field(s) | Writer (wipfc) | Reader reference (ipfcdump)
+| Section | Header field(s) | Writer (infwright) | Reader reference (ipfcdump)
 | Header (155 bytes) | — | `ipfheader.pas` `TIpfHeader.WriteTo` | `header.c`, `IpfHeader`
 | Extended header (64 bytes) | `extOffset` | `ipfheader.pas` `TIpfExtHeader` | `header.c`, `IpfExtHeader`
 | NLS | `nlsOffset`, `nlsSize` | `nls.pas` `TNls.Write` | `nls.c`
@@ -386,7 +386,7 @@ Rules:
   tokenising on that table matches the dictionary. A query word
   matches dictionary words case-insensitively; a trailing `*` matches
   by prefix.
-* Fallback when there is no FTS table (`wipfc -s`, or a corrupt
+* Fallback when there is no FTS table (`infwright -s`, or a corrupt
   table): a linear scan of every page's cells for the matched
   dictionary indices. It is fast enough at INF sizes.
 * Pages flagged `noSearch` are excluded from results.
@@ -432,7 +432,7 @@ The reader opens untrusted files, so:
 == Testing
 
 * *Round trip* (main regression suite): compile fixture `.ipf`
-  documents with wipfc in v2.2 and v3 modes, open them with the core,
+  documents with infwright in v2.2 and v3 modes, open them with the core,
   and assert on titles, TOC structure, page content streams, index,
   search hits, and images. Every compiler feature test can grow a
   reader assertion over time.
@@ -460,8 +460,8 @@ The reader opens untrusted files, so:
 == Milestones
 
 . *R0 — module split.* PasBuild multi-module layout (`common`,
-   `compiler`, `wipfc`, `reader`, `ipfdump`); compiler tests unchanged,
-   `target/wipfc` still built.
+   `compiler`, `infwright`, `reader`, `ipfdump`); compiler tests unchanged,
+   `target/infwright` still built.
 . *R1 — header and sections directory.* `TIpfCursor`, `TIpfFile.Open`,
    header and extended header, version/kind checks, NLS section,
    `ipfdump --header`.

@@ -156,13 +156,13 @@ procedure TTestErrors.TestCompilerWarningLevelPropagates;
 var
   C: TCompiler;
 begin
-  WriteTextFile('wipfc-test-err.ipf',
+  WriteTextFile('infwright-test-err.ipf',
     ':userdoc.' + #10 +
     ':h1 res=5. One' + #10 +
     ':h1 res=5. Two' + #10 +
     ':euserdoc.' + #10);
   C := TCompiler.Create();
-  AssertEquals(0, C.ParseCommandLine(Args(['-w0', 'wipfc-test-err.ipf'])));
+  AssertEquals(0, C.ParseCommandLine(Args(['-w0', 'infwright-test-err.ipf'])));
   // Duplicate res is a warning only; compile still succeeds.
   AssertEquals(0, C.Compile());
 end;

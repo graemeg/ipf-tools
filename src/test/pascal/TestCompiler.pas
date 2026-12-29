@@ -3,7 +3,7 @@ unit TestCompiler;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, compiler, document,
+  SysUtils, Generics.Collections, blaise.testing, compiler, document, util,
   streams;
 
 type
@@ -30,7 +30,8 @@ type
   procedure TestCompileDecodesCp850Input;
     procedure TestCompileMissingInputFails;
     procedure TestCompileInvalidSourceFails;
-    procedure TestWipfcEnvironmentCheck;
+    procedure TestInfwrightEnvironmentCheck;
+    procedure TestEnvLegacyFallback;
     procedure TestLoadLocalizationUsesNlsconf;
   end;
 
@@ -219,16 +220,16 @@ var
   C: TCompiler;
   Data: string;
 begin
-  WriteTextFile('wipfc-test-sample.ipf',
+  WriteTextFile('infwright-test-sample.ipf',
     ':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
     ':p. Hello world.' + #10 +
     ':euserdoc.' + #10);
   C := TCompiler.Create();
-  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-sample.ipf'])));
+  AssertEquals(0, C.ParseCommandLine(Args(['infwright-test-sample.ipf'])));
   AssertEquals(0, C.Compile());
-  AssertEquals('wipfc-test-sample.hlp', C.OutputFile());
-  Data := ReadTextFile('wipfc-test-sample.hlp');
+  AssertEquals('infwright-test-sample.hlp', C.OutputFile());
+  Data := ReadTextFile('infwright-test-sample.hlp');
   AssertEquals(Ord('H'), OrdAt(Data, 0));
   AssertEquals(Ord('S'), OrdAt(Data, 1));
   AssertEquals(Ord('P'), OrdAt(Data, 2));
@@ -244,15 +245,15 @@ var
 begin
   // 0x82 is 'é' in the default (ibm850) converter: the input is
   // decoded on read and re-encoded to $82 in the output.
-  WriteTextFile('wipfc-test-cp850.ipf',
+  WriteTextFile('infwright-test-cp850.ipf',
     ':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
     ':p. Caf' + Chr($82) + #10 +
     ':euserdoc.' + #10);
   C := TCompiler.Create();
-  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-cp850.ipf'])));
+  AssertEquals(0, C.ParseCommandLine(Args(['infwright-test-cp850.ipf'])));
   AssertEquals(0, C.Compile());
-  Data := ReadTextFile('wipfc-test-cp850.hlp');
+  Data := ReadTextFile('infwright-test-cp850.hlp');
   Found82 := 0;
   for I := 0 to Length(Data) - 1 do
     if OrdAt(Data, I) = $82 then
@@ -265,7 +266,7 @@ var
   C: TCompiler;
 begin
   C := TCompiler.Create();
-  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-missing.ipf'])));
+  AssertEquals(0, C.ParseCommandLine(Args(['infwright-test-missing.ipf'])));
   AssertEquals(1, C.Compile());
 end;
 
@@ -273,19 +274,31 @@ procedure TTestCompiler.TestCompileInvalidSourceFails;
 var
   C: TCompiler;
 begin
-  WriteTextFile('wipfc-test-bad.ipf', 'not an ipf document' + #10);
+  WriteTextFile('infwright-test-bad.ipf', 'not an ipf document' + #10);
   C := TCompiler.Create();
-  AssertEquals(0, C.ParseCommandLine(Args(['wipfc-test-bad.ipf'])));
+  AssertEquals(0, C.ParseCommandLine(Args(['infwright-test-bad.ipf'])));
   AssertEquals(1, C.Compile());
 end;
 
-procedure TTestCompiler.TestWipfcEnvironmentCheck;
+procedure TTestCompiler.TestEnvLegacyFallback;
 begin
-  // The check reports whether WIPFC is set; Main exits when it is
+  // New name wins when set; legacy name is the fallback; both unset
+  // gives ''. PATH is always set in a test environment.
+  AssertEquals(GetEnvironmentVariable('PATH'),
+    GetEnvWithLegacy('PATH', 'INFWRIGHT_NO_SUCH_VAR'));
+  AssertEquals(GetEnvironmentVariable('PATH'),
+    GetEnvWithLegacy('INFWRIGHT_NO_SUCH_VAR', 'PATH'));
+  AssertEquals('',
+    GetEnvWithLegacy('INFWRIGHT_NO_SUCH_VAR', 'INFWRIGHT_NO_SUCH_TOO'));
+end;
+
+procedure TTestCompiler.TestInfwrightEnvironmentCheck;
+begin
+  // The check reports whether INFWRIGHT is set; Main exits when it is
   // not. The value depends on the test environment, so assert only
   // that it matches GetEnvironmentVariable.
-  AssertEquals(GetEnvironmentVariable('WIPFC') <> '',
-    TCompiler.WipfcEnvironmentSet());
+  AssertEquals(GetEnvWithLegacy('INFWRIGHT', 'WIPFC') <> '',
+    TCompiler.InfwrightEnvironmentSet());
 end;
 
 procedure TTestCompiler.TestLoadLocalizationUsesNlsconf;
@@ -295,20 +308,20 @@ var
 begin
   // nlsconf.txt selects the ibm852 converter / code page 852 for
   // en_US, not the <loc>.nls + default ibm850 fallback.
-  ForceDirectories('wipfc-test-loc');
-  WriteTextFile('wipfc-test-loc/nlsconf.txt',
+  ForceDirectories('infwright-test-loc');
+  WriteTextFile('infwright-test-loc/nlsconf.txt',
     'en_US  en_US.nls  entity.txt  ibm852  1  852' + #10);
-  WriteTextFile('wipfc-test-loc/en_US.nls',
+  WriteTextFile('infwright-test-loc/en_US.nls',
     'ulItemId1=Z' + #10 +
     'ulItemId2=-' + #10 +
     'ulItemId3=--' + #10);
-  WriteTextFile('wipfc-test-loc/entity.txt', '');
+  WriteTextFile('infwright-test-loc/entity.txt', '');
   C := TCompiler.Create();
   AssertEquals(0, C.ParseCommandLine(Args(['-l', 'en_US',
-    'wipfc-test-loc.ipf'])));
+    'infwright-test-loc.ipf'])));
   Doc := TDocument.Create();
   try
-    C.LoadLocalizationAt(Doc, 'wipfc-test-loc');
+    C.LoadLocalizationAt(Doc, 'infwright-test-loc');
     AssertEquals(852, Doc.NlsTable().CodePage());
     AssertEquals('Z', Doc.NlsTable().UlBullet(0));
   finally

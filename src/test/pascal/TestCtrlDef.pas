@@ -200,12 +200,12 @@ begin
   // As in the C++ CtrlDef::parse, .im inside :ctrldef pushes the
   // file onto the input stack, so its :pbutton/:ctrl are parsed
   // as children of the :ctrldef.
-  WriteTextFile('wipfc-test-ctrldef.ipf',
+  WriteTextFile('infwright-test-ctrldef.ipf',
     ':pbutton id=HELP res=100 text=Help.' + #10 +
     ':ctrl ctrlid=MAIN controls="ESC HELP".' + #10);
   D := ParseBuilt(':userdoc.' + #10 +
     ':ctrldef.' + #10 +
-    '.im wipfc-test-ctrldef.ipf' + #10 +
+    '.im infwright-test-ctrldef.ipf' + #10 +
     ':ectrldef.' + #10 +
     ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);
@@ -220,7 +220,7 @@ var
 begin
   D := ParseBuilt(':userdoc.' + #10 +
     ':ctrldef.' + #10 +
-    '.im wipfc-test-no-such-ctrldef.ipf' + #10 +
+    '.im infwright-test-no-such-ctrldef.ipf' + #10 +
     ':ectrldef.' + #10 +
     ':h1 res=1. Heading' + #10 +
     ':euserdoc.' + #10);

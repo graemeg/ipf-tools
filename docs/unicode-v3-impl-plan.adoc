@@ -1,4 +1,4 @@
-= wipfc — v3 Unicode / UTF-8 Implementation Plan
+= infwright — v3 Unicode / UTF-8 Implementation Plan
 :toc:
 :status: Implemented (milestones 81–87, 582 tests green)
 :design: `docs/unicode-v3-design.adoc` (revision 2)
@@ -24,8 +24,8 @@ document says *where* and *how*. Read both before starting, and read
 * *Resource files in tests.* Tests run with the repository root as
   the working directory, so they may read `helper/*.nls` directly
   (e.g. `'helper/enti0000.txt'`). Tests must not depend on the
-  `WIPFC` environment variable.
-* *Clean up.* Tests write `wipfc-test-*` artefacts into the working
+  `INFWRIGHT` environment variable.
+* *Clean up.* Tests write `infwright-test-*` artefacts into the working
   directory; delete them before `git add -A`.
 * *Progress.* After each milestone, add a bullet to `CLAUDE.md`
   "Current status" in the existing style (what changed, divergences,
@@ -63,7 +63,7 @@ indexes `wchar_t` code points. Both affect v2.2 today and block v3.
 `Copy(Line, 1, ...)` as the key. C++ `Nls::readEntityFile` takes
 `(*wbuffer)[0]` and `wbuffer->substr(1)`, i.e. the first *code
 point*. Every entity whose character is non-ASCII after decoding is
-therefore broken. Reproduce with `WIPFC=helper`:
+therefore broken. Reproduce with `INFWRIGHT=helper`:
 
 ----
 :p.&ea. &mdash.
@@ -639,7 +639,7 @@ end;
 Errors raised inside the search-path loop become `LastError` and are
 reported as `ERR_OPENIMG` with that message, exactly as a malformed
 BMP is today. Then, if *no* path produced an image *and* the last
-error was the v2.2 format refusal, report `ERR1_BADFMT` ("wipfc does
+error was the v2.2 format refusal, report `ERR1_BADFMT` ("infwright does
 not support this graphics file format") instead of `ERR_OPENIMG`:
 keep a `Refused: Boolean` alongside `LastError`. Note that the offset
 is assigned only after validation succeeds. Today it is assigned

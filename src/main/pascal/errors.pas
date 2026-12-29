@@ -1,9 +1,9 @@
 {
-  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: Watcom-1.0
 
   Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
-  Copyright (c) 2026 The wipfc contributors.
+  Copyright (c) 2026 The infwright contributors.
 
   This file contains Original Code and/or Modifications of Original Code as
   defined in and that are subject to the Sybase Open Watcom Public License
@@ -181,7 +181,7 @@ begin
     ERR1_DLDTDDMATCH: Result := 'A ''dd'' tag must be preceded by a ''dt'' tag';
     ERR1_EXTFILESLARGE: Result := 'Too many external files have been linked to';
     ERR1_NOFILENAME: Result := 'The required graphics file name is not present';
-    ERR1_BADFMT: Result := 'wipfc does not support this graphics file format';
+    ERR1_BADFMT: Result := 'infwright does not support this graphics file format';
     ERR1_HIDERES: Result := 'Cannot hide a header with the ''res'' attribute set';
     ERR1_NOCOLS: Result := 'No valid ''cols'' have been specified';
     ERR1_TABLEWIDTH: Result := 'The total width of the table is >250 characters';

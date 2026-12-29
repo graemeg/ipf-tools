@@ -1,5 +1,5 @@
 {
-  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: BSD-3-Clause
 
   PNG / WebP image support for v3 (Unicode) output: header-only

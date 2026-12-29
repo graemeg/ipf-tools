@@ -1,9 +1,9 @@
 {
-  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: Watcom-1.0
 
   Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
-  Copyright (c) 2026 The wipfc contributors.
+  Copyright (c) 2026 The infwright contributors.
 
   This file contains Original Code and/or Modifications of Original Code as
   defined in and that are subject to the Sybase Open Watcom Public License
@@ -38,10 +38,10 @@ var
 
 begin
   C := TCompiler.Create();
-  if not TCompiler.WipfcEnvironmentSet() then
+  if not TCompiler.InfwrightEnvironmentSet() then
   begin
     C.PrintBanner();
-    WriteLn('The ''WIPFC'' environment variable needs to be set. ');
+    WriteLn('The ''INFWRIGHT'' environment variable needs to be set. ');
     WriteLn('It should contain the name of the directory containing .nls and entity.txt files.');
     Halt(1);
   end;

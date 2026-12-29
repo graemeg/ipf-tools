@@ -1,9 +1,9 @@
 {
-  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: Watcom-1.0
 
   Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
-  Copyright (c) 2026 The wipfc contributors.
+  Copyright (c) 2026 The infwright contributors.
 
   This file contains Original Code and/or Modifications of Original Code as
   defined in and that are subject to the Sybase Open Watcom Public License
@@ -53,7 +53,7 @@ type
     // v3 UTF-8 output (the -u switch).
     FUnicode: Boolean;
     FInfoMessage: string;
-    // Loads localization from the WIPFC environment directory.
+    // Loads localization from the INFWRIGHT environment directory.
     procedure LoadLocalization(ADoc: TDocument);
     // Writes the -x summary log beside AOutputFile (extension
     // replaced by .log), headed 'Summary for <output>'.
@@ -68,8 +68,8 @@ type
     // Input name with its last extension replaced by .hlp or .inf.
     static function DefaultOutputFile(const AInput: string;
       AOutputType: TOutputType): string;
-    // Whether the WIPFC environment variable is set and non-empty.
-    static function WipfcEnvironmentSet: Boolean;
+    // Whether the INFWRIGHT environment variable is set and non-empty.
+    static function InfwrightEnvironmentSet: Boolean;
     // Reads the input file, parses, builds and writes the output.
     // Returns 0 on success, 1 on failure.
     function Compile: Int;
@@ -88,7 +88,7 @@ type
     function InfoMessage: string;
     procedure PrintBanner;
     procedure PrintUsage;
-    // Loads localization from an explicit directory (the WIPFC
+    // Loads localization from an explicit directory (the INFWRIGHT
     // directory in practice): when nlsconf.txt is present it
     // selects converter/country/code page and the .nls + entity
     // files via TNls.SetLocalization (CountryDef::nlsConfig);
@@ -197,9 +197,9 @@ begin
     Result := Result + '.hlp';
 end;
 
-static function TCompiler.WipfcEnvironmentSet: Boolean;
+static function TCompiler.InfwrightEnvironmentSet: Boolean;
 begin
-  Result := GetEnvironmentVariable('WIPFC') <> '';
+  Result := GetEnvWithLegacy('INFWRIGHT', 'WIPFC') <> '';
 end;
 
 function TCompiler.ParseCommandLine(const AArgs: TList<string>): Int;
@@ -318,7 +318,7 @@ end;
 
 procedure TCompiler.LoadLocalization(ADoc: TDocument);
 begin
-  LoadLocalizationAt(ADoc, GetEnvironmentVariable('WIPFC'));
+  LoadLocalizationAt(ADoc, GetEnvWithLegacy('INFWRIGHT', 'WIPFC'));
 end;
 
 procedure TCompiler.WriteXRefLog(const AOutputFile: string;
@@ -432,8 +432,8 @@ end;
 
 procedure TCompiler.PrintBanner;
 begin
-  WriteLn('Open Watcom OS/2 Help Compiler');
-  WriteLn('Copyright (c) 2009-2026 The Open Watcom Contributors. All Rights Reserved.');
+  WriteLn('infwright INF/HLP Help Compiler');
+  WriteLn('Based on Open Watcom wipfc. Portions Copyright (c) 2009-2026 The Open Watcom Contributors.');
   WriteLn('Source code is available under the Sybase Open Watcom Public License.');
   WriteLn('See https://github.com/open-watcom/open-watcom-v2#readme for details.');
 end;
@@ -442,7 +442,7 @@ procedure TCompiler.PrintUsage;
 begin
   PrintBanner();
   WriteLn('Usage:');
-  WriteLn('wipfc [-switches] [-options] infile [outfile]');
+  WriteLn('infwright [-switches] [-options] infile [outfile]');
   WriteLn();
   WriteLn('Switches');
   WriteLn('-i  generate outfile.inf instead of outfile.hlp');

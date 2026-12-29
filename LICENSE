@@ -1,4 +1,4 @@
-wipfc is licensed under two licences, depending on the file.
+infwright is licensed under two licences, depending on the file.
 
 1. Sybase Open Watcom Public License 1.0 (SPDX: Watcom-1.0)
    Full text: LICENSE-OWPL.txt
@@ -21,7 +21,7 @@ wipfc is licensed under two licences, depending on the file.
      - all new files added from now on, unless they are a translation
        or modification of Open Watcom code (those use the OWPL)
 
-The combined program (target/wipfc) contains OWPL-covered code, so it is
+The combined program (target/infwright) contains OWPL-covered code, so it is
 distributed under the OWPL terms: source for the covered files must stay
 publicly available (OWPL section 2.2), and binaries must say where the
 source can be obtained.

@@ -1,9 +1,9 @@
 {
-  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: Watcom-1.0
 
   Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
-  Copyright (c) 2026 The wipfc contributors.
+  Copyright (c) 2026 The infwright contributors.
 
   This file contains Original Code and/or Modifications of Original Code as
   defined in and that are subject to the Sybase Open Watcom Public License
@@ -35,6 +35,9 @@ uses
   // Strip one pair of matching surrounding quotes, mirroring killQuotes
   // in util.cpp.
   function KillQuotes(const S: string): string;
+  // Value of environment variable AName; if that is unset or empty,
+  // the value of ALegacy (the Open Watcom wipfc name), else ''.
+  function GetEnvWithLegacy(const AName, ALegacy: string): string;
   // Split "key=value" at the first '='; value has surrounding quotes
   // removed. Returns False when there is no '='.
   function SplitAttribute(const S: string; var AKey, AValue: string): Boolean;
@@ -59,6 +62,13 @@ uses
   function SanitizeUtf8(const S: string; var AFirstBad: Int): string;
 
 implementation
+
+function GetEnvWithLegacy(const AName, ALegacy: string): string;
+begin
+  Result := GetEnvironmentVariable(AName);
+  if Result = '' then
+    Result := GetEnvironmentVariable(ALegacy);
+end;
 
 function KillQuotes(const S: string): string;
 begin

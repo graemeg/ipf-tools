@@ -42,20 +42,20 @@ end;
 
 procedure MakeConfigDir;
 begin
-  ForceDirectories('wipfc-locale');
-  WriteFile('wipfc-locale/nlsconf.txt',
+  ForceDirectories('infwright-locale');
+  WriteFile('infwright-locale/nlsconf.txt',
     '# locale    nls file        entity file     ICU converter   country  codepage' + #10 +
     'en_US       en_US.nls       entity.txt      ibm850          1        850' + #10 +
     'ja_JA       ja_JA.nls       enti0932.txt    ibm943          81       932' + #10 +
     'default     en_US.nls       entity.txt      ibm437          1        437' + #10);
-  WriteFile('wipfc-locale/en_US.nls',
+  WriteFile('infwright-locale/en_US.nls',
     'Note="Note&colon."' + #10 +
     'ulItemId1=' + Chr(7) + #10 +   // CP850 0x07: bullet
     'ulItemId2=-' + #10 +
     'ulItemId3=--' + #10 +
     'olClose1=.' + #10 +
     'olClose2=)' + #10);
-  WriteFile('wipfc-locale/ja_JA.nls',
+  WriteFile('infwright-locale/ja_JA.nls',
     'Note="Note&colon."' + #10 +
     'ulItemId1=o' + #10 +
     'ulItemId2=-' + #10 +
@@ -66,8 +66,8 @@ begin
     'Grammar' + #10 +
     'Words=a-z+A-Z+0-9' + #10 +
     'eGrammar' + #10);
-  WriteFile('wipfc-locale/entity.txt', 'amp; &' + #10);
-  WriteFile('wipfc-locale/enti0932.txt', 'amp; &' + #10);
+  WriteFile('infwright-locale/entity.txt', 'amp; &' + #10);
+  WriteFile('infwright-locale/enti0932.txt', 'amp; &' + #10);
 end;
 
 procedure TTestNlsLocale.TestSetLocalizationExactLocale;
@@ -77,7 +77,7 @@ begin
   MakeConfigDir();
   N := TNls.Create();
   try
-    N.SetLocalization('ja_JA', 'wipfc-locale');
+    N.SetLocalization('ja_JA', 'infwright-locale');
     AssertEquals(81, Int32(N.Country()));
     AssertEquals(932, Int32(N.CodePage()));
     AssertTrue('ja_JA converter is DBCS', N.Converter().IsDBCS());
@@ -100,7 +100,7 @@ begin
   MakeConfigDir();
   N := TNls.Create();
   try
-    N.SetLocalization('xx_YY', 'wipfc-locale');
+    N.SetLocalization('xx_YY', 'infwright-locale');
     AssertEquals(437, Int32(N.CodePage()));
     AssertTrue('default converter is SBCS', not N.Converter().IsDBCS());
   finally
@@ -117,7 +117,7 @@ begin
   N := TNls.Create();
   try
     try
-      N.SetLocalization('en_US', 'wipfc-locale-missing');
+      N.SetLocalization('en_US', 'infwright-locale-missing');
     except
       on Exception do
         Raised := True;
@@ -135,7 +135,7 @@ begin
   MakeConfigDir();
   N := TNls.Create();
   try
-    N.LoadNlsFile('wipfc-locale/en_US.nls');
+    N.LoadNlsFile('infwright-locale/en_US.nls');
     // CP850 0x07 decodes to U+0007 (primary |0 mapping); encoding
     // it back yields 0x07 again, as in C++.
     AssertEquals(Chr(7), N.UlBullet(0));
@@ -156,7 +156,7 @@ begin
   MakeConfigDir();
   N := TNls.Create();
   try
-    N.LoadNlsFile('wipfc-locale/ja_JA.nls');
+    N.LoadNlsFile('infwright-locale/ja_JA.nls');
     AssertEquals(6, N.DbcsRangeCount());
     // First range: 'a'-'z' = $61-$7A; last: '0'-'9' = $30-$39.
     AssertEquals($61, Int32(N.DbcsRangeAt(0)));
@@ -232,7 +232,7 @@ begin
   MakeConfigDir();
   N := TNls.Create();
   try
-    N.SetLocalization('ja_JA', 'wipfc-locale');
+    N.SetLocalization('ja_JA', 'infwright-locale');
     OutBuf := TOutBuffer.Create();
     try
       AssertEquals(0, Int32(N.Write(OutBuf)));
@@ -268,7 +268,7 @@ begin
   MakeConfigDir();
   N := TNls.Create();
   try
-    N.SetLocalization('en_US', 'wipfc-locale');
+    N.SetLocalization('en_US', 'infwright-locale');
     OutBuf := TOutBuffer.Create();
     try
       N.Write(OutBuf);

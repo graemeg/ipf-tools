@@ -40,11 +40,11 @@ procedure TTestImbed.TestImbedIncludesFile;
 var
   D: TDocument;
 begin
-  WriteTextFile('wipfc-test-imbed.ipf',
+  WriteTextFile('infwright-test-imbed.ipf',
     ':h1 res=1. Imbedded' + #10 + ':p. From file.' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    '.im wipfc-test-imbed.ipf' + #10 +
+    '.im infwright-test-imbed.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.PageCount());
@@ -55,11 +55,11 @@ procedure TTestImbed.TestImbedResumesMainFile;
 var
   D: TDocument;
 begin
-  WriteTextFile('wipfc-test-imbed.ipf', ':h1 res=1. Middle' + #10);
+  WriteTextFile('infwright-test-imbed.ipf', ':h1 res=1. Middle' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. Before' + #10 +
-    '.im wipfc-test-imbed.ipf' + #10 +
+    '.im infwright-test-imbed.ipf' + #10 +
     ':h1 res=2. After' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -71,12 +71,12 @@ procedure TTestImbed.TestImbedNested;
 var
   D: TDocument;
 begin
-  WriteTextFile('wipfc-test-imbed-inner.ipf', ':h1 res=3. Inner' + #10);
-  WriteTextFile('wipfc-test-imbed-outer.ipf',
-    ':h1 res=4. Outer' + #10 + '.im wipfc-test-imbed-inner.ipf' + #10);
+  WriteTextFile('infwright-test-imbed-inner.ipf', ':h1 res=3. Inner' + #10);
+  WriteTextFile('infwright-test-imbed-outer.ipf',
+    ':h1 res=4. Outer' + #10 + '.im infwright-test-imbed-inner.ipf' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    '.im wipfc-test-imbed-outer.ipf' + #10 +
+    '.im infwright-test-imbed-outer.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(2, D.PageCount());
@@ -88,12 +88,12 @@ procedure TTestImbed.TestImbedInsideParagraph;
 var
   D: TDocument;
 begin
-  WriteTextFile('wipfc-test-imbed-words.ipf', 'imbedded' + #10);
+  WriteTextFile('infwright-test-imbed-words.ipf', 'imbedded' + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
     ':p. Before' + #10 +
-    '.im wipfc-test-imbed-words.ipf' + #10 +
+    '.im infwright-test-imbed-words.ipf' + #10 +
     'After' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
@@ -107,13 +107,13 @@ procedure TTestImbed.TestImbedSearchesImbedPaths;
 var
   D: TDocument;
 begin
-  ForceDirectories('wipfc-test-imbed-dir');
-  WriteTextFile('wipfc-test-imbed-dir' + DirectorySeparator +
-    'wipfc-test-searchpath.ipf', ':h1 res=2. From Search Path' + #10);
+  ForceDirectories('infwright-test-imbed-dir');
+  WriteTextFile('infwright-test-imbed-dir' + DirectorySeparator +
+    'infwright-test-searchpath.ipf', ':h1 res=2. From Search Path' + #10);
   D := TDocument.Create();
-  D.SetImbedSearchPaths('wipfc-test-imbed-dir');
+  D.SetImbedSearchPaths('infwright-test-imbed-dir');
   D.ParseString(':userdoc.' + #10 +
-    '.im wipfc-test-searchpath.ipf' + #10 +
+    '.im infwright-test-searchpath.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.PageCount());
@@ -124,15 +124,15 @@ procedure TTestImbed.TestImbedSearchPathsFallThrough;
 var
   D: TDocument;
 begin
-  ForceDirectories('wipfc-test-imbed-empty');
-  ForceDirectories('wipfc-test-imbed-dir');
-  WriteTextFile('wipfc-test-imbed-dir' + DirectorySeparator +
-    'wipfc-test-searchpath.ipf', ':h1 res=1. Second Path' + #10);
+  ForceDirectories('infwright-test-imbed-empty');
+  ForceDirectories('infwright-test-imbed-dir');
+  WriteTextFile('infwright-test-imbed-dir' + DirectorySeparator +
+    'infwright-test-searchpath.ipf', ':h1 res=1. Second Path' + #10);
   D := TDocument.Create();
   // ':' separator, first entry has no such file, second does.
-  D.SetImbedSearchPaths('wipfc-test-imbed-empty:wipfc-test-imbed-dir');
+  D.SetImbedSearchPaths('infwright-test-imbed-empty:infwright-test-imbed-dir');
   D.ParseString(':userdoc.' + #10 +
-    '.im wipfc-test-searchpath.ipf' + #10 +
+    '.im infwright-test-searchpath.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals(1, D.PageCount());
@@ -146,7 +146,7 @@ begin
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
-    '.im wipfc-test-no-such-file.ipf' + #10 +
+    '.im infwright-test-no-such-file.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertTrue(D.ErrorCount() >= 1);
   AssertEquals(1, D.PageCount());
@@ -158,11 +158,11 @@ var
 begin
   // 0x82 is 'é' in the default (ibm850) converter; the imbedded
   // file is decoded MBCS->Unicode before lexing.
-  WriteTextFile('wipfc-test-imbed.ipf',
+  WriteTextFile('infwright-test-imbed.ipf',
     ':h1 res=2. Caf' + Chr($82) + #10);
   D := TDocument.Create();
   D.ParseString(':userdoc.' + #10 +
-    '.im wipfc-test-imbed.ipf' + #10 +
+    '.im infwright-test-imbed.ipf' + #10 +
     ':euserdoc.' + #10);
   AssertEquals(0, D.ErrorCount());
   AssertEquals('Café', (D.PageAt(0).Head as THn).TitleText());

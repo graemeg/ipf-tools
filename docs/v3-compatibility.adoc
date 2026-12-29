@@ -1,4 +1,4 @@
-= wipfc — v3 / v2.2 Compatibility Note
+= infwright — v3 / v2.2 Compatibility Note
 :toc:
 
 Which viewers can read which output, and how `-u` differs from

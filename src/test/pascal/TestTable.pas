@@ -78,13 +78,13 @@ end;
 
 function TTestTable.ParseBuiltWithEntities(const ASource: string): TDocument;
 begin
-  WriteTempFile('wipfc-test-entities.txt', BorderEntities +
+  WriteTempFile('infwright-test-entities.txt', BorderEntities +
     '[&lsqb.' + #10);
   Result := TDocument.Create();
-  Result.NlsTable().LoadEntityFile('wipfc-test-entities.txt');
+  Result.NlsTable().LoadEntityFile('infwright-test-entities.txt');
   Result.ParseString(ASource);
   Result.Build();
-  DeleteFile('wipfc-test-entities.txt');
+  DeleteFile('infwright-test-entities.txt');
 end;
 
 function TTestTable.WordText(const AElement: TElement): string;
@@ -474,17 +474,17 @@ var
   Table: TTable;
   Col: TTableCol;
 begin
-  WriteTempFile('wipfc-test-imbed.ipf', 'Imbedded');
+  WriteTempFile('infwright-test-imbed.ipf', 'Imbedded');
   D := ParseBuilt(':userdoc.' + #10 +
     ':h1 res=1. Heading' + #10 +
     ':table cols="10 4".' + #10 +
     ':row.' + #10 +
     ':c.' + #10 +
-    '.im wipfc-test-imbed.ipf' + #10 +
+    '.im infwright-test-imbed.ipf' + #10 +
     ':c. Bb' + #10 +
     ':etable.' + #10 +
     ':euserdoc.' + #10);
-  DeleteFile('wipfc-test-imbed.ipf');
+  DeleteFile('infwright-test-imbed.ipf');
   AssertEquals(0, D.ErrorCount());
   Table := D.PageAt(0).Head.ChildAt(0) as TTable;
   Col := Table.RowAt(0).ColumnAt(0);

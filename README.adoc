@@ -1,0 +1,55 @@
+= infwright
+:toc:
+
+infwright compiles IPF (Information Presentation Facility) source files into
+INF and HLP online help files. It is written in Object Pascal (Blaise) and runs
+on any platform Blaise targets.
+
+== Background
+
+IPF, INF and HLP come from OS/2, where IBM's `ipfc` compiled `.ipf` source into
+`.inf` books and `.hlp` help files. infwright keeps compatibility with that
+format, so existing OS/2 documentation sources and viewers keep working.
+Optionally it writes a v3 variant with UTF-8 text and PNG/WebP images
+(`-u`; see `docs/v3-compatibility.adoc`).
+
+infwright is a port of the Open Watcom `wipfc` compiler
+(`bld/wipfc/cpp` in the Open Watcom v2 tree) and aims to produce the same
+output for the same input.
+
+== Building
+
+[source,sh]
+----
+pasbuild compile    # builds target/infwright
+pasbuild test       # compiles and runs the test suite
+----
+
+== Usage
+
+[source,sh]
+----
+export INFWRIGHT=/path/to/helper     # .nls and entity.txt files
+infwright [-switches] [-options] infile [outfile]
+----
+
+Run `infwright` with no arguments for the switch list, and `-X?` for help on
+a switch.
+
+== Environment variables
+
+[cols="1,3"]
+|===
+| `INFWRIGHT` | Directory with the `.nls` and `entity.txt` files (required). `helper/` in this repository has a ready set.
+| `INFWRIGHT_IMBED` | Search path for `.im` imbed files.
+| `INFWRIGHT_ARTWORK` | Search path for `:artwork` image files.
+|===
+
+The Open Watcom names `WIPFC`, `IPFCIMBED` and `IPFCARTWORK` are still read
+when the `INFWRIGHT*` name is not set, so existing build scripts keep working.
+
+== Licence
+
+Most of the source is a port of Open Watcom code and is under the Sybase Open
+Watcom Public License 1.0. Original files (for example `images.pas`) and the
+tests are BSD-3-Clause. See `LICENSE` and `NOTICE`.

@@ -1,9 +1,9 @@
 {
-  wipfc — IPF compiler (Object Pascal port of Open Watcom wipfc)
+  infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: Watcom-1.0
 
   Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
-  Copyright (c) 2026 The wipfc contributors.
+  Copyright (c) 2026 The infwright contributors.
 
   This file contains Original Code and/or Modifications of Original Code as
   defined in and that are subject to the Sybase Open Watcom Public License
@@ -87,10 +87,10 @@ type
     FStrings: TStringTable;
     FGNames: TGNames;
     // .im search prefixes, separator-terminated, '' (bare name)
-    // first; built from IPFCIMBED in Create, mirroring
+    // first; built from INFWRIGHT_IMBED in Create, mirroring
     // Document's _ipfcimbed_paths.
     FImbedPaths: TList<string>;
-    // :artwork search prefixes, same format, from IPFCARTWORK.
+    // :artwork search prefixes, same format, from INFWRIGHT_ARTWORK.
     FArtworkPaths: TList<string>;
     // :hpN/:ehpN nesting stack (Hpn::_levelStack in the C++).
     FLevelStack: TList<Int>;
@@ -117,7 +117,7 @@ type
       const AEnvValue: string);
     procedure RebuildImbedPaths(const AEnvValue: string);
     procedure RebuildArtworkPaths(const AEnvValue: string);
-    // Converts every registered :artwork file through IPFCARTWORK
+    // Converts every registered :artwork file through INFWRIGHT_ARTWORK
     // into FBitmapBlob (Document::makeBitmaps); runs in Build
     // before pages are linearized, so cell encoding can resolve
     // BitmapOffset. Failures record errors, offsets stay 0.
@@ -246,10 +246,10 @@ type
     procedure PushLinkFile(const AFileName: string);
     procedure PushExpansion(const AExpansion: string);
     // Replaces the .im search paths with the ':'/';' separated
-    // list in AEnvValue (the IPFCIMBED format).
+    // list in AEnvValue (the INFWRIGHT_IMBED format).
     procedure SetImbedSearchPaths(const AEnvValue: string);
     // Replaces the :artwork search paths with the ':'/';'
-    // separated list in AEnvValue (the IPFCARTWORK format).
+    // separated list in AEnvValue (the INFWRIGHT_ARTWORK format).
     procedure SetArtworkSearchPaths(const AEnvValue: string);
     function TocIndexById(const AKey: string): Int;
     function CreateCell: TCell;
@@ -309,9 +309,9 @@ begin
   FStrings := TStringTable.Create();
   FGNames := TGNames.Create();
   FImbedPaths := TList<string>.Create();
-  RebuildImbedPaths(GetEnvironmentVariable('IPFCIMBED'));
+  RebuildImbedPaths(GetEnvWithLegacy('INFWRIGHT_IMBED', 'IPFCIMBED'));
   FArtworkPaths := TList<string>.Create();
-  RebuildArtworkPaths(GetEnvironmentVariable('IPFCARTWORK'));
+  RebuildArtworkPaths(GetEnvWithLegacy('INFWRIGHT_ARTWORK', 'IPFCARTWORK'));
   FLevelStack := TList<Int>.Create();
   FBitmapNames := TList<string>.Create();
   FBitmapOffsets := TDictionary<string, UInt32>.Create();

@@ -47,12 +47,12 @@ procedure TTestNls.TestEntityCharKnown;
 var
   N: TNls;
 begin
-  WriteTempFile('wipfc-test-entity.txt', '<&lt.' + #10 + '>&gt.' + #10);
+  WriteTempFile('infwright-test-entity.txt', '<&lt.' + #10 + '>&gt.' + #10);
   N := TNls.Create();
-  N.LoadEntityFile('wipfc-test-entity.txt');
+  N.LoadEntityFile('infwright-test-entity.txt');
   AssertEquals('<', N.EntityChar('&lt.'));
   AssertEquals('>', N.EntityChar('&gt.'));
-  DeleteFile('wipfc-test-entity.txt');
+  DeleteFile('infwright-test-entity.txt');
 end;
 
 procedure TTestNls.TestEntityCharUnknownRaises;
@@ -76,26 +76,26 @@ var
   N: TNls;
   Ch: string;
 begin
-  WriteTempFile('wipfc-test-entity.txt', '*&ast.' + #10);
+  WriteTempFile('infwright-test-entity.txt', '*&ast.' + #10);
   N := TNls.Create();
-  N.LoadEntityFile('wipfc-test-entity.txt');
+  N.LoadEntityFile('infwright-test-entity.txt');
   AssertTrue(N.TryEntityChar('&ast.', Ch));
   AssertEquals('*', Ch);
   AssertFalse(N.TryEntityChar('&nosuch.', Ch));
-  DeleteFile('wipfc-test-entity.txt');
+  DeleteFile('infwright-test-entity.txt');
 end;
 
 procedure TTestNls.TestLoadNlsFileOverrides;
 var
   N: TNls;
 begin
-  WriteTempFile('wipfc-test.nls', 'Note=CustomNote' + #10 + 'Reference=Ref' + #10);
+  WriteTempFile('infwright-test.nls', 'Note=CustomNote' + #10 + 'Reference=Ref' + #10);
   N := TNls.Create();
-  N.LoadNlsFile('wipfc-test.nls');
+  N.LoadNlsFile('infwright-test.nls');
   AssertEquals('CustomNote', N.NoteText());
   AssertEquals('Ref', N.ReferenceText());
   AssertEquals('CAUTION&colon.', N.CautionText());
-  DeleteFile('wipfc-test.nls');
+  DeleteFile('infwright-test.nls');
 end;
 
 procedure TTestNls.TestWriteSbcsLayout;

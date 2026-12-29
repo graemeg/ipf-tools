@@ -3,7 +3,7 @@
 PNGs are generated once with a small Python script (signature +
 IHDR + IDAT + IEND, filter-0 scanlines, CRCs via `zlib`). WebPs are
 produced from the source PNGs with `cwebp` (Homebrew `webp` package).
-Only the headers are ever read by wipfc, so pixel data is irrelevant
+Only the headers are ever read by infwright, so pixel data is irrelevant
 beyond keeping the files valid.
 
 Fixtures used by `TestImages.pas`:

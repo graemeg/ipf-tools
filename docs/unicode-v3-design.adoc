@@ -1,10 +1,10 @@
-= wipfc — v3 Unicode / UTF-8 Output Design
+= infwright — v3 Unicode / UTF-8 Output Design
 :toc:
 :status: Implemented (revision 2, milestones 81–87)
 :baseline: `openwatcom-parity` (commit `4061955`, 518 tests green)
 :implemented: 582 tests green; see `docs/unicode-v3-impl-plan.adoc`
 
-This document designs v3 output for the Pascal (Blaise) wipfc port:
+This document designs v3 output for the Pascal (Blaise) infwright port:
 files whose text is stored as UTF-8 instead of a legacy single- or
 double-byte code page, and which may embed PNG and WebP images. v2.2
 output (Open Watcom parity) remains the default; v3 is selected
@@ -89,7 +89,7 @@ ja_JA.UTF-8 jaJAUTF8.nls    enti0000.txt    utf-8   81  0
 
 The `*UTF8.nls` files and `enti0000.txt` are UTF-8 and carry real
 Unicode glyphs (bullets `•` `◦` `▪`, not the CP850 control byte
-`0x07`). `wipfc -l en_US.UTF-8` in both the C++ and this port already
+`0x07`). `infwright -l en_US.UTF-8` in both the C++ and this port already
 emits UTF-8 text — but stamps the file `2.2`, writes CountryDef code
 page `0`, and writes the SBCS default grammar tables (ICU's
 `useDBCS()` is false for UTF-8, whose max char size is 4). Those
@@ -136,7 +136,7 @@ No change to output naming or extensions.
 
 The Open Watcom resource set — code-page and `*UTF8.nls` files,
 all entity files, and `nlsconf.txt` with its `.UTF-8` rows — is
-shipped unmodified in `helper/` (point `WIPFC` at it).
+shipped unmodified in `helper/` (point `INFWRIGHT` at it).
 
 === Mode propagation
 
@@ -397,7 +397,7 @@ v3 needs:
 * a self-identifying record format the reader can dispatch on.
 
 The header's `ImageOffset`, the sorted/deduped name → offset map in
-`TDocument.MakeBitmaps`, the `IPFCARTWORK` search, and the
+`TDocument.MakeBitmaps`, the `INFWRIGHT_ARTWORK` search, and the
 `:artwork`/`:artlink` escapes are all unchanged.
 
 === v3 image record
@@ -484,7 +484,7 @@ macOS, Linux, Windows, and FreeBSD:
   platform line endings in cells (breaks are control bytes), so no
   conversion is needed.
 
-The compiler has a matching issue. `IPFCARTWORK`, `IPFCIMBED`, and
+The compiler has a matching issue. `INFWRIGHT_ARTWORK`, `INFWRIGHT_IMBED`, and
 `:im` lookups are case-sensitive on Linux and FreeBSD (and on
 case-sensitive macOS volumes), so a source written on a
 case-insensitive system may fail to find `Logo.png`. That is not

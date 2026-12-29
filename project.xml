@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>wipfc</name>
+  <name>infwright</name>
   <version>0.1.0</version>
   <author>Graeme Geldenhuys</author>
   <license>Watcom-1.0 AND BSD-3-Clause</license>
@@ -8,7 +8,7 @@
   <build>
     <projectType>application</projectType>
     <mainSource>Main.pas</mainSource>
-    <executableName>wipfc</executableName>
+    <executableName>infwright</executableName>
     <outputDirectory>target</outputDirectory>
   </build>
 
