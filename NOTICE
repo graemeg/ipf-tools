@@ -1,0 +1,28 @@
+wipfc - Object Pascal port of the Open Watcom wipfc IPF compiler
+
+Original Code
+  Open Watcom wipfc, bld/wipfc/cpp
+  Portions Copyright (c) 1983-2002 Sybase, Inc.
+  Copyright (c) 2009-2026 The Open Watcom Contributors.
+  Licensed under the Sybase Open Watcom Public License 1.0
+  (LICENSE-OWPL.txt). Source: https://github.com/open-watcom/open-watcom-v2
+
+Modifications
+  The Pascal sources under src/main/pascal/ (except images.pas) are a
+  translation to Object Pascal (Blaise) of, and modifications to, that
+  Original Code. They are Modifications under the OWPL and carry the
+  Exhibit A notice. Source for these files is publicly available in this
+  repository.
+
+Resources taken from Open Watcom
+  helper/*.nls, helper/enti*.txt, helper/entity.txt and similar NLS and
+  entity tables are from Open Watcom and covered by the OWPL.
+
+Third-party data
+  src/main/pascal/ucm/*.ucm are ICU converter tables (Unicode, Inc.,
+  IBM and others). Terms: http://www.unicode.org/copyright.html
+  Their own header comments are retained.
+
+Original work under BSD-3-Clause
+  See LICENSE for the list (v3 image support, tests, documentation, and
+  later new files).

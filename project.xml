@@ -3,7 +3,7 @@
   <name>wipfc</name>
   <version>0.1.0</version>
   <author>Graeme Geldenhuys</author>
-  <license>BSD-3-Clause</license>
+  <license>Watcom-1.0 AND BSD-3-Clause</license>
 
   <build>
     <projectType>application</projectType>
