@@ -2,8 +2,8 @@ infwright - Object Pascal port of the Open Watcom wipfc IPF compiler
 
 Original Code
   Open Watcom wipfc, bld/wipfc/cpp
-  Portions Copyright (c) 1983-2002 Sybase, Inc.
-  Copyright (c) 2009-2026 The Open Watcom Contributors.
+  Portions Copyright (c) 2009-2026 The Open Watcom Contributors.
+  (Includes earlier work Copyright (c) 1983-2002 Sybase, Inc.)
   Licensed under the Sybase Open Watcom Public License 1.0
   (LICENSE-OWPL.txt). Source: https://github.com/open-watcom/open-watcom-v2
 

@@ -2,7 +2,7 @@
   infwright — INF/HLP help compiler (Object Pascal port of Open Watcom wipfc)
   SPDX-License-Identifier: Watcom-1.0
 
-  Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
+  Portions Copyright (c) 2009-2026 The Open Watcom Contributors.  All Rights Reserved.
   Copyright (c) 2026 The infwright contributors.
 
   This file contains Original Code and/or Modifications of Original Code as
@@ -435,7 +435,7 @@ begin
   WriteLn('infwright INF/HLP Help Compiler');
   WriteLn('Based on Open Watcom wipfc. Portions Copyright (c) 2009-2026 The Open Watcom Contributors.');
   WriteLn('Source code is available under the Sybase Open Watcom Public License.');
-  WriteLn('See https://github.com/open-watcom/open-watcom-v2#readme for details.');
+  WriteLn('See https://github.com/graemeg/ipf-tools for details.');
 end;
 
 procedure TCompiler.PrintUsage;
