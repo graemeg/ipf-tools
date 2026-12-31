@@ -179,7 +179,7 @@ begin
   N := TNls.Create();
   try
     N.SetUnicodeMode(True);
-    N.SetLocalization('en_US.UTF-8', '../helper');
+    N.SetLocalization('en_US.UTF-8', '../../helper');
     AssertEquals('•', N.UlBullet(0));
     AssertEquals(1, Int32(N.Country()));
     AssertEquals(65001, Int32(N.CodePage()));

@@ -3,7 +3,7 @@ unit TestTable;
 interface
 
 uses
-  SysUtils, blaise.testing, Streams, document, elements, cell;
+  SysUtils, Generics.Collections, blaise.testing, Streams, document, elements, cell;
 
 type
   TTestTable = class(TTestCase)

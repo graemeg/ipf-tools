@@ -307,7 +307,7 @@ begin
   D := TDocument.Create();
   try
     D.SetUnicodeMode(True);
-    D.NlsTable().SetLocalization('en_US.UTF-8', '../helper');
+    D.NlsTable().SetLocalization('en_US.UTF-8', '../../helper');
     D.DecodeInput('test.ipf', ':userdoc.' + #10 + ':p. bad ' + Chr($FF) + #10);
     AssertTrue(HasError(D, 'Invalid UTF-8'));
   finally

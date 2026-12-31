@@ -1,27 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>infwright</name>
+  <name>ipf-tools</name>
   <version>0.1.0</version>
   <author>Graeme Geldenhuys</author>
   <license>Watcom-1.0 AND BSD-3-Clause</license>
 
   <build>
-    <projectType>application</projectType>
-    <mainSource>Main.pas</mainSource>
-    <executableName>infwright</executableName>
-    <outputDirectory>target</outputDirectory>
+    <packaging>pom</packaging>
   </build>
 
-  <test>
-    <testSource>TestRunner.pas</testSource>
-  </test>
-
+  <!-- Every module is written in Blaise; the minimum is inherited -->
   <compilers>
     <compiler>
       <name>blaise</name>
-      <minimumVersion>0.16.0</minimumVersion>
+      <minimumVersion>0.17.0</minimumVersion>
     </compiler>
   </compilers>
+
+  <!-- Dependencies point strictly downwards: common <- compiler <- infwright,
+       common <- reader <- viewer / ipfdump. -->
+  <modules>
+    <module>common</module>
+    <module>compiler</module>
+    <module>infwright</module>
+  </modules>
 
   <profiles>
     <profile>

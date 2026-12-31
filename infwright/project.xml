@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>infwright</name>
+  <version>0.1.0</version>
+  <author>Graeme Geldenhuys</author>
+  <license>Watcom-1.0 AND BSD-3-Clause</license>
+
+  <build>
+    <mainSource>Main.pas</mainSource>
+    <executableName>infwright</executableName>
+    <outputDirectory>target</outputDirectory>
+  </build>
+
+  <moduleDependencies>
+    <module>../compiler</module>
+  </moduleDependencies>
+</project>
